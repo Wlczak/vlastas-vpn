@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vlasta's VPN — four design directions</title>
+<style>
+:root { --ink:#24313b; --muted:#626d76; --line:#b7c0c6; --paper:#fff; --wash:#f0f3f5; --link:#1d527e; --good:#38613f; --warn:#805513; }
+* { box-sizing:border-box; } [hidden] { display:none!important; }
+body { margin:0; color:var(--ink); background:var(--paper); font:14px/1.5 Verdana,sans-serif; }
+button,input,select { font:inherit; color:inherit; } button { cursor:pointer; padding:5px 11px; border:1px solid var(--line); border-radius:3px; background:#f6f7f8; } button:hover { background:#e8edf1; } button:disabled { opacity:.5; cursor:default; }
+a { color:var(--link); } button.link { border:0; padding:0; color:var(--link); background:none; text-decoration:underline; text-underline-offset:2px; text-align:left; }
+:focus-visible { outline:2px solid var(--link); outline-offset:3px; }
+input,select { padding:6px 8px; border:1px solid var(--line); background:white; border-radius:2px; max-width:100%; }
+input[type=search] { width:210px; }
+h1,h2,h3,p { margin:0; } h1 { font-size:21px; } h2 { font-size:16px; } h3 { font-size:14px; }
+small { font-size:12px; color:var(--muted); } .muted { color:var(--muted); } .mono { font-family:Consolas,monospace; font-size:13px; }
+.good { color:var(--good); } .warn { color:var(--warn); }
+.preview { padding:9px 18px; background:#fff; border-bottom:1px solid #aeb8bf; font:13px/1.5 Verdana,sans-serif; color:#35414a; display:flex; flex-wrap:wrap; align-items:center; gap:7px 15px; }
+.preview a { color:#1d527e; } .preview a[aria-current] { color:#222; font-weight:bold; text-decoration:none; } .preview .sample { margin-left:auto; color:#626d76; }
+.app { min-height:calc(100vh - 40px); }
+.header { display:flex; align-items:center; gap:25px; padding:16px 22px; border-bottom:1px solid var(--line); }
+.brand { font-size:17px; font-weight:bold; white-space:nowrap; } .who { margin-left:auto; font-size:12px; }
+.nav { display:flex; gap:3px; flex-wrap:wrap; } .nav button { background:transparent; border-color:transparent; } .nav button.current { background:var(--wash); border-color:var(--line); font-weight:bold; }
+.toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:10px; padding:10px 14px; border-bottom:1px solid var(--line); background:var(--wash); }
+.toolbar .end { margin-left:auto; } .title { display:flex; align-items:center; flex-wrap:wrap; gap:15px; margin-bottom:16px; }
+.box { border:1px solid var(--line); background:var(--paper); min-width:0; } .boxhead { padding:9px 12px; background:var(--wash); border-bottom:1px solid var(--line); display:flex; align-items:center; justify-content:space-between; gap:10px; } .boxbody { padding:14px; }
+.scroll { overflow:auto; } table { width:100%; border-collapse:collapse; text-align:left; font-size:13px; white-space:nowrap; }
+th { font-weight:normal; background:var(--wash); color:var(--muted); } th,td { padding:9px 12px; border-bottom:1px solid var(--line); vertical-align:top; } tbody tr:last-child td { border-bottom:0; }
+td small { display:block; } tr.selected td { background:#eaf1f7; } .num { text-align:right; font-variant-numeric:tabular-nums; } .nowrap { white-space:nowrap; }
+.summary { display:flex; flex-wrap:wrap; gap:10px 25px; padding:10px 0; font-size:13px; } .summary strong { font-weight:bold; } .summary small { display:block; }
+dl { margin:0; display:grid; grid-template-columns:110px 1fr; gap:8px 14px; font-size:13px; } dt { color:var(--muted); } dd { margin:0; }
+.field { display:grid; gap:5px; font-size:13px; margin:15px 0; } .field select { width:100%; }
+.actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:15px; }
+.note { font-size:12px; color:var(--muted); margin-top:12px; } .archive { color:var(--muted); }
+.locationline { padding:12px 0; border-bottom:1px solid var(--line); } .locationline:last-child { border:0; } .locationline h3 { margin-bottom:4px; }
+.bars { display:flex; height:40px; align-items:end; gap:5px; margin:14px 0 7px; } .bars i { flex:1; background:#7692a7; min-height:3px; }
+.empty { padding:20px; color:var(--muted); }
+.statusfoot { border-top:1px solid var(--line); padding:7px 12px; color:var(--muted); font-size:12px; display:flex; gap:20px; flex-wrap:wrap; }
+.section { margin-top:22px; } .section>h2 { margin-bottom:10px; }
+#notice { position:fixed; bottom:15px; left:15px; max-width:calc(100% - 30px); padding:11px 15px; border:1px solid #76838c; background:#fff; color:#24313b; font:13px Verdana,sans-serif; z-index:4; }
+dialog { border:1px solid #7e8d98; border-radius:3px; padding:20px; max-width:440px; width:calc(100% - 28px); color:var(--ink); background:white; font:14px/1.5 Verdana,sans-serif; } dialog::backdrop { background:#0005; } dialog label { display:grid; gap:5px; margin-top:14px; } dialog p { color:var(--muted); font-size:13px; margin-top:10px; }
+/* 1: a dense, framed administration workbench */
+body[data-direction=workbench] { background:#dce1e4; color:#26333d; }
+.workbench .header { background:#eef1f3; padding:10px 17px; }
+.workbench .brand { font-size:16px; }
+.workbench .desk { display:grid; grid-template-columns:175px minmax(0,1fr); margin:18px; border:1px solid #9faab3; background:white; min-height:635px; }
+.workbench .tree { background:#edf0f2; border-right:1px solid var(--line); padding:16px 12px; }
+.workbench .tree h2 { font-size:12px; text-transform:uppercase; letter-spacing:.4px; margin:0 8px 10px; color:var(--muted); }
+.workbench .tree button { display:flex; justify-content:space-between; width:100%; border:0; border-radius:0; background:none; text-align:left; padding:8px; }
+.workbench .tree button.current { background:#d6e0e8; font-weight:bold; } .workbench .tree .secondary { border-top:1px solid var(--line); margin-top:20px; padding-top:14px; }
+.workbench main { min-width:0; } .workbench .workspace { padding:14px; } .workbench .title { margin-bottom:12px; }
+.workbench .inspector { display:grid; grid-template-columns:1fr 1fr; gap:22px; padding:14px; background:#f8f9fa; border-top:1px solid var(--line); }
+.workbench .inspector h2 { margin-bottom:10px; } .workbench .inspector .field { margin-top:0; } .workbench .inspector .actions { margin-top:8px; }
+/* 2: a readable, document-like register */
+body[data-direction=register] { background:#fff; color:#292d31; font-family:Georgia,serif; font-size:16px; }
+.register { max-width:1120px; margin:auto; padding:0 30px 28px; }
+.register .header { padding:22px 0 15px; border-bottom:2px solid #424b52; align-items:baseline; }
+.register .brand { font:24px/1.2 Georgia,serif; font-weight:normal; } .register .who { font:13px Verdana,sans-serif; }
+.register .nav { gap:22px; padding:11px 0; border-bottom:1px solid var(--line); font:14px Verdana,sans-serif; }
+.register .nav button { padding:0; border:0; color:var(--link); text-decoration:underline; border-radius:0; } .register .nav button.current { background:none; color:var(--ink); text-decoration:none; }
+.register main { padding-top:22px; } .register h1 { font:26px Georgia,serif; } .register h2 { font:20px Georgia,serif; } .register h3 { font:16px Georgia,serif; }
+.register .columns>* { min-width:0; }
+.register .columns { display:grid; grid-template-columns:minmax(0,1fr) 245px; gap:28px; align-items:start; }
+.register table,.register .summary,.register .note,.register button,.register input,.register select { font-family:Verdana,sans-serif; }
+.register .summary { border-bottom:1px solid var(--line); padding:0 0 13px; margin-bottom:18px; }
+.register .box { border:0; } .register .boxhead { padding:0 0 9px; background:none; border-bottom:1px solid #68757f; }
+.register .boxbody { padding:12px 0; } .register th { border-bottom:1px solid #78858f; background:none; } .register td,.register th { padding:11px 9px; }
+.register .sidebar { border-left:1px solid var(--line); padding-left:20px; } .register .locationline small { font:12px Verdana,sans-serif; }
+.register .toolbar { padding:0 0 12px; background:none; border:0; } .register .title { justify-content:space-between; }
+/* 3: select a device, edit its assignment beside it */
+body[data-direction=split] { background:#f2f3f4; font-family:Tahoma,"Segoe UI",sans-serif; }
+.split .header { background:white; padding:14px 24px; } .split .brand { font-weight:600; }
+.split main { max-width:1160px; margin:22px auto; padding:0 22px; }
+.split .splitpane { display:grid; grid-template-columns:300px minmax(0,1fr); border:1px solid var(--line); background:white; }
+.split .device-list { border-right:1px solid var(--line); background:#f8f9fa; } .split .device-list>div { padding:12px; border-bottom:1px solid var(--line); }
+.split .device-list input { width:100%; }
+.split .deviceitem { display:block; width:100%; text-align:left; padding:14px 16px; border:0; border-radius:0; border-bottom:1px solid #d5dce1; background:transparent; }
+.split .deviceitem.current { background:#e4edf5; border-left:3px solid #315f85; padding-left:13px; }
+.split .deviceitem strong { font-weight:600; display:block; } .split .deviceitem small { display:block; margin-top:3px; }
+.split .detail { padding:22px 26px; } .split .detail h1 { font-size:24px; font-weight:500; } .split .detail .summary { margin:12px 0 16px; padding:12px 0; border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
+.split .route-choice { border:1px solid var(--line); padding:12px 14px; display:flex; gap:10px; margin-top:8px; align-items:start; cursor:pointer; }
+.split .route-choice:has(input:checked) { border-color:#426f91; background:#f0f5f9; } .split .route-choice input { margin-top:4px; } .split .route-choice small { display:block; }
+.split .minihistory { margin-top:22px; padding-top:16px; border-top:1px solid var(--line); }
+.split .title { justify-content:space-between; } .split .listfooter { padding:12px; font-size:12px; color:var(--muted); }
+/* 4: locations are the working units; devices sit under their route */
+body[data-direction=routes] { font-family:"Trebuchet MS",Arial,sans-serif; background:#e9edef; }
+.routes .header { background:#344750; color:white; padding:13px 22px; border:0; } .routes .brand { font-weight:normal; font-size:20px; } .routes .who { color:#e4eaed; }
+.routes .shell { display:grid; grid-template-columns:155px minmax(0,1fr); min-height:calc(100vh - 96px); }
+.routes .rail { padding:20px 10px; background:#dce3e6; border-right:1px solid #bac5ca; } .routes .rail button { display:block; width:100%; text-align:left; border:0; background:none; padding:9px 12px; border-radius:0; } .routes .rail button.current { background:#fff; border-left:3px solid #526f80; padding-left:9px; }
+.routes main { padding:20px 24px; min-width:0; max-width:1200px; }
+.routes .routelayout { display:grid; grid-template-columns:minmax(0,1fr) 225px; gap:18px; align-items:start; }
+.routes .routebox { background:white; border:1px solid #b6c2c8; margin-bottom:14px; }
+.routes .routehead { display:flex; align-items:center; flex-wrap:wrap; gap:10px 20px; padding:10px 13px; background:#e1e9ed; border-bottom:1px solid #bac7ce; }
+.routes .routehead h2 { font-size:17px; font-weight:normal; } .routes .routehead button { margin-left:auto; } .routes .routehead small { color:#435962; }
+.routes .routebox table { font-size:13px; } .routes .routebox th { background:white; } .routes .routebox .statusfoot { background:#f6f8f9; }
+.routes .sideinfo { background:#f6f8f9; border:1px solid var(--line); padding:14px; } .routes .sideinfo h2 { margin-bottom:12px; } .routes .sideinfo dl { grid-template-columns:1fr auto; gap:10px; }
+.routes .sideinfo .section { border-top:1px solid var(--line); padding-top:14px; } .routes .sideinfo p { font-size:13px; margin-bottom:12px; }
+@media(max-width:850px) {
+ .header { flex-wrap:wrap; gap:10px; } .header .nav { order:3; width:100%; }
+ .workbench .desk { grid-template-columns:140px minmax(0,1fr); margin:10px; }
+ .register .columns,.routes .routelayout { grid-template-columns:minmax(0,1fr); } .register .sidebar { border-left:0; border-top:1px solid var(--line); padding:16px 0 0; }
+ .split .splitpane { grid-template-columns:230px minmax(0,1fr); } .split .detail { padding:16px; }
+ .routes .shell { grid-template-columns:130px minmax(0,1fr); } .routes main { padding:16px; }
+}
+@media(max-width:580px) {
+ .preview { padding:8px 12px; gap:6px 12px; } .preview .sample { width:100%; margin:0; font-size:12px; }
+ .header { padding:12px!important; } .who { font-size:12px; }
+ .workbench .desk,.routes .shell { display:block; } .workbench .tree,.routes .rail { border-right:0; border-bottom:1px solid var(--line); display:flex; flex-wrap:wrap; gap:5px; padding:8px; } .workbench .tree h2,.workbench .tree .secondary { display:none; } .workbench .tree button,.routes .rail button { width:auto; padding:5px 8px; }
+ .workbench .inspector { grid-template-columns:1fr; gap:12px; } .workbench .workspace { padding:10px; } .workbench .toolbar { padding:9px; } .toolbar .end { margin-left:0; }
+ .register { padding:0 14px 20px; } .register .header { padding:18px 0!important; } .register .nav { gap:18px; }
+ .split main { margin:14px 0; padding:0 12px; } .split .splitpane { display:block; } .split .device-list { border-right:0; border-bottom:1px solid var(--line); display:grid; grid-template-columns:1fr 1fr; max-height:245px; overflow:auto; } .split .device-list>div,.split .listfooter { grid-column:1/-1; } .split #device-list-rows { grid-column:1/-1; display:grid; grid-template-columns:1fr 1fr; } .split .deviceitem { padding:10px; } .split .deviceitem.current { padding-left:7px; } .split .detail { padding:16px; }
+ .routes main { padding:14px 12px; } .title { gap:10px; } .summary { gap:10px 18px; } .routehead small { width:100%; }
+}
+</style>
+</head>
+<body>
+<div class="preview" id="preview" aria-label="Design directions">
+<span>Try a direction:</span><a href="?direction=workbench" data-direction="workbench">1. Workbench</a><a href="?direction=register" data-direction="register">2. Register</a><a href="?direction=split" data-direction="split">3. Device desk</a><a href="?direction=routes" data-direction="routes">4. Route board</a><a href="design-directions-comparison.html">Compare all</a><span class="sample">Design study · sample data · no backend connection</span>
+</div>
+<div id="app" class="app"></div>
+<div id="notice" role="status" hidden></div>
+<dialog id="modal" aria-labelledby="modal-title"><h2 id="modal-title"></h2><div id="modal-content"></div><div class="actions"><button onclick="document.getElementById('modal').close()">Close</button></div></dialog>
+<script>
+'use strict';
+const params=new URLSearchParams(location.search),directions=['workbench','register','split','routes'];
+const direction=directions.includes(params.get('direction'))?params.get('direction'):'workbench';
+let screen='devices',selected='laptop',search='';
+const devices=[
+{id:'laptop',name:'Work laptop',owner:'Alice',ip:'10.1.0.2',route:'Brazil',seen:'12 seconds ago',online:true,upload:20,download:60},
+{id:'phone',name:'Phone',owner:'Alice',ip:'10.1.0.3',route:'Australia',seen:'1 minute ago',online:true,upload:8,download:20},
+{id:'desktop',name:'Home desktop',owner:'Alice',ip:'10.1.0.4',route:'',seen:'Never',online:false,upload:0,download:0},
+{id:'tv',name:'Living room TV',owner:'Bob',ip:'10.1.0.5',route:'Brazil',seen:'34 seconds ago',online:true,upload:2,download:42},
+{id:'router',name:'Travel router',owner:'Bob',ip:'10.1.0.6',route:'Australia',seen:'3 hours ago',online:false,upload:4,download:11},
+{id:'nas',name:'NAS',owner:'Bob',ip:'10.1.0.7',route:'Brazil',seen:'Yesterday, 21:40',online:false,upload:12,download:9}];
+const archived={id:'old-laptop',name:'Old laptop',owner:'Alice',ip:'—',route:'Brazil',seen:'Removed 18 Nov',online:false,upload:4,download:14};
+const locations=[{name:'Brazil',city:'São Paulo',relay:'br-sao-wg-001',owner:'Alice'},{name:'Australia',city:'Sydney',relay:'au-syd-wg-002',owner:'Bob'}];
+const titles={devices:'Devices',locations:'Locations',usage:'Usage',settings:'Settings'};
+document.body.dataset.direction=direction;
+document.querySelectorAll('[data-direction]').forEach(a=>{if(a.dataset.direction===direction)a.setAttribute('aria-current','page')});
+if(params.has('embed'))document.getElementById('preview').hidden=true;
+function button(text,action,cls=''){return `<button class="${cls}" onclick="${action}">${text}</button>`}
+function link(text,action){return button(text,action,'link')}
+function nav(cls='nav'){return `<nav class="${cls}" aria-label="Application">${Object.keys(titles).map(s=>button(titles[s],`go('${s}')`,screen===s?'current':'')).join('')}</nav>`}
+function header(withNav=true){return `<header class="header"><div class="brand">Vlasta's VPN</div>${withNav?nav():''}<span class="who">Sam · Administrator</span></header>`}
+function go(next){screen=next;search='';render()}
+function selectDevice(id){selected=id;render()}
+function toast(text){const el=document.getElementById('notice');el.textContent=text;el.hidden=false;clearTimeout(window.noteTimer);window.noteTimer=setTimeout(()=>el.hidden=true,3500)}
+function info(kind){const title=document.getElementById('modal-title'),body=document.getElementById('modal-content');title.textContent=kind==='device'?'Add device':kind==='location'?'New location':'Manage location';body.innerHTML=kind==='device'?'<p>Preview only: register a device name and its public key, then choose a location. No keys are generated in this study.</p>':kind==='location'?'<p>2 registered Mullvad keys are free. A new location uses one key. Unused locations are removed after 15 minutes without device activity.</p>':'<p>Other users have recently active devices here. A production administrator must acknowledge an override before changing the location. New traffic then stops, existing connections drain for up to 30 seconds, and the old tunnel stops before the new one starts.</p>';document.getElementById('modal').showModal()}
+function status(d){return `<span class="${d.online?'good':''}">${!d.route?'Unassigned':d.online?'Online':'Offline'}</span>`}
+function table(list=devices,compact=false){return `<div class="scroll"><table><thead><tr><th>Device</th>${compact?'':'<th>VPN address</th><th>Location</th>'}<th>Last seen</th><th class="num">30-day traffic</th></tr></thead><tbody>${list.map(d=>`<tr class="${d.id===selected?'selected':''}"><td>${link(d.name,`openDevice('${d.id}')`)}<small>${d.owner}${compact?' · '+d.ip:''}</small></td>${compact?'':`<td class="mono">${d.ip}</td><td>${d.route||'<span class="warn">Not assigned</span>'}</td>`}<td>${status(d)}<small>${d.seen}</small></td><td class="num">${d.upload+d.download} GB</td></tr>`).join('')||'<tr><td colspan="5">No matching devices.</td></tr>'}</tbody></table></div>`}
+function deviceInfo(d,select=true){return `<dl><dt>Account</dt><dd>${d.owner}</dd><dt>VPN address</dt><dd class="mono">${d.ip}</dd><dt>Last seen</dt><dd>${d.seen}</dd></dl>${select?`<label class="field">Location<select id="assignment">${['','Brazil','Australia'].map(l=>`<option value="${l}" ${d.route===l?'selected':''}>${l||'Unassigned — no VPN traffic'}</option>`).join('')}</select></label><div class="actions">${button('Apply location',`applyRoute('${d.id}')`)}${link('Device settings',"toast('Preview only — device settings would open here.')")}</div>`:''}`}
+function applyRoute(id){const d=devices.find(d=>d.id===id),value=document.getElementById('assignment')?.value??document.querySelector('[name=route]:checked')?.value??'';if(value===d.route){toast('The selected location is already assigned.');return}d.route=value;d.online=false;d.seen='Awaiting device traffic';document.getElementById('modal').close();render();toast('Preview updated locally. In production, existing traffic drains before the device moves. No backend change was made.')}
+function openDevice(id){selected=id;if(direction==='split'||direction==='workbench'){screen='devices';render();return}const d=devices.find(d=>d.id===id);document.getElementById('modal-title').textContent=d.name;document.getElementById('modal-content').innerHTML=deviceInfo(d);document.getElementById('modal').showModal()}
+function miniLocations(){return locations.map(l=>`<div class="locationline"><h3>${l.name} <small>· ${l.city}</small></h3><div class="good">Connected</div><small>${devices.filter(d=>d.route===l.name).length} devices · owner ${l.owner}</small></div>`).join('')}
+function onlineCount(){return devices.filter(d=>d.online&&d.route).length}
+function unassignedCount(){return devices.filter(d=>!d.route).length}
+function totals(){return `<div class="summary"><span><strong>6</strong> devices<small>${onlineCount()} online / ${unassignedCount()} unassigned</small></span><span><strong>2</strong> locations<small>2 keys available</small></span><span><strong>206 GB</strong> this month<small>Including archived devices</small></span></div>`}
+function bars(){return `<div class="bars" aria-label="Illustrative traffic over seven days" role="img">${[28,54,39,76,45,91,67,81,58,100,64,78,91,69].map(n=>`<i style="height:${n}%"></i>`).join('')}</div>`}
+function usage(){return `<div class="title"><h1>Traffic by device</h1><label>Period <select aria-label="Usage period" onchange="toast('Preview only — period totals are illustrative.')"><option>Last 30 days</option><option>Last 7 days</option><option>Last year</option></select></label></div><div class="box"><div class="scroll"><table><thead><tr><th>Device</th><th>Account</th><th>Record</th><th class="num">Upload</th><th class="num">Download</th><th class="num">Total</th></tr></thead><tbody>${[...devices,archived].map(d=>`<tr class="${d===archived?'archive':''}"><td>${d.name}<small class="mono">${d.id}</small></td><td>${d.owner}</td><td>${d===archived?'Removed 18 Nov':'Registered'}</td><td class="num">${d.upload} GB</td><td class="num">${d.download} GB</td><td class="num">${d.upload+d.download} GB</td></tr>`).join('')}</tbody></table></div></div><p class="note">Removed devices keep their history. One-year retention; expired records are cleared weekly. Proposed policy, pending backend implementation.</p>`}
+function settings(){return `<div class="title"><h1>Settings</h1></div><div class="box"><div class="boxhead"><h2>Application</h2></div><div class="boxbody"><dl><dt>Client endpoint</dt><dd class="mono">vpn.example:51821</dd><dt>Free keys</dt><dd>2 of 4 registered keys</dd><dt>Unused locations</dt><dd>Remove after 15 minutes without device activity</dd><dt>Usage archive</dt><dd>1 year; weekly cleanup (proposed)</dd></dl></div></div>`}
+function locationTable(){return `<div class="title"><h1>Locations</h1>${button('New location',"info('location')")}</div><div class="box"><div class="scroll"><table><thead><tr><th>Location</th><th>Relay</th><th>Owner</th><th>Devices</th><th></th></tr></thead><tbody>${locations.map(l=>`<tr><td>${l.name}<small>${l.city} · connected</small></td><td class="mono">${l.relay}</td><td>${l.owner}</td><td>${devices.filter(d=>d.route===l.name).length}</td><td>${button('Manage',"info('manage')")}</td></tr>`).join('')}</tbody></table></div></div><p class="note">2 keys available. Locations are removed after 15 minutes without device activity.</p>`}
+function filtered(){return devices.filter(d=>(d.name+' '+d.owner+' '+d.route).toLowerCase().includes(search.toLowerCase()))}
+function searchDevices(value){search=value;const target=document.getElementById('device-rows');if(target)target.innerHTML=table(filtered());const list=document.getElementById('device-list-rows');if(list)list.innerHTML=deviceList()}
+function workbench(){const d=devices.find(d=>d.id===selected);return header(false)+`<div class="desk"><aside class="tree"><h2>Network</h2>${Object.keys(titles).map(s=>button(titles[s]+(s==='devices'?' <small>6</small>':s==='locations'?' <small>2</small>':''),`go('${s}')`,screen===s?'current':'')).join('')}<div class="secondary"><h2>Assignments</h2><p class="note">Brazil · ${devices.filter(d=>d.route==='Brazil').length} devices<br>Australia · ${devices.filter(d=>d.route==='Australia').length} devices<br>Unassigned · ${unassignedCount()} devices</p></div></aside><main>${screen==='devices'?`<div class="toolbar"><strong>Devices (6)</strong>${button('Add device',"info('device')")}<label class="end"><input type="search" aria-label="Find device" placeholder="Find device or account" oninput="searchDevices(this.value)"></label></div><div class="workspace"><div class="box" id="device-rows">${table(filtered())}</div></div><section class="inspector" aria-label="Selected device"><div><h2>${d.name}</h2>${deviceInfo(d,false)}</div><div>${deviceInfo(d).slice(deviceInfo(d).indexOf('<label'))}</div></section><div class="statusfoot"><span>${onlineCount()} online</span><span>${unassignedCount()} unassigned</span><span>206 GB routed in the last 30 days</span></div>`:`<div class="workspace">${screen==='usage'?usage():screen==='locations'?locationTable():settings()}</div>`}</main></div>`}
+function register(){return header(false)+nav()+`<main>${screen==='devices'?`<div class="title"><h1>Device register</h1>${button('Add device',"info('device')")}</div>${totals()}<div class="columns"><div><div class="toolbar"><label><input type="search" aria-label="Find device" placeholder="Find device or account" oninput="searchDevices(this.value)"></label></div><div id="device-rows">${table(filtered())}</div><section class="section"><h2>Recent changes</h2><div class="locationline">Home desktop registered <small>· Alice · today, 10:42</small></div><div class="locationline">Phone moved to Australia <small>· Alice · today, 09:18</small></div><div class="locationline">Old laptop removed <small>· its traffic remains in the archive</small></div></section></div><aside class="sidebar"><h2>Available locations</h2>${miniLocations()}<div class="section"><h2>Traffic this week</h2>${bars()}<small>Upload + download · illustrative</small></div><div class="section"><h2>Needs attention</h2><p class="note">Home desktop is registered but has no location.</p><p style="margin-top:8px">${link('Assign a location',"openDevice('desktop')")}</p></div></aside></div>`:screen==='usage'?usage():screen==='locations'?locationTable():settings()}</main>`}
+function deviceList(){return filtered().map(d=>`<button class="deviceitem ${d.id===selected?'current':''}" onclick="selectDevice('${d.id}')"><strong>${d.name}</strong><small>${d.owner} · ${d.route||'No location assigned'}</small><small>${d.online?'Online':d.seen} · ${d.upload+d.download} GB this month</small></button>`).join('')||'<p class="empty">No matching devices.</p>'}
+function split(){const d=devices.find(d=>d.id===selected);return header()+`<main>${screen==='devices'?`<div class="title"><h1>Devices</h1>${button('Add device',"info('device')")}</div><div class="splitpane"><aside class="device-list"><div><input type="search" aria-label="Find device" placeholder="Find device or account" oninput="searchDevices(this.value)"></div><section id="device-list-rows">${deviceList()}</section><div class="listfooter">6 registered · ${unassignedCount()} unassigned</div></aside><section class="detail"><h1>${d.name}</h1><p class="muted">${d.owner} · <span class="mono">${d.ip}</span></p><div class="summary"><span>${status(d)}<small>Last seen ${d.seen}</small></span><span><strong>${d.upload+d.download} GB</strong><small>Last 30 days</small></span></div><h2>Traffic location</h2>${['Brazil','Australia',''].map(l=>`<label class="route-choice"><input type="radio" name="route" value="${l}" ${d.route===l?'checked':''}><span>${l||'Unassigned'}<small>${l?locations.find(x=>x.name===l).city+' · connected':'Block traffic until a location is assigned'}</small></span></label>`).join('')}<div class="actions">${button('Apply location',`applyRoute('${d.id}')`)}${link('Device settings',"toast('Preview only — device settings would open here.')")}</div><p class="note">Moving an active device gives existing traffic up to 30 seconds to finish.</p><div class="minihistory"><h2>Traffic · last 7 days</h2>${bars()}<div class="summary"><span>Upload <strong>${d.upload} GB</strong></span><span>Download <strong>${d.download} GB</strong></span></div>${link('View device history',"go('usage')")}</div></section></div>`:screen==='usage'?usage():screen==='locations'?locationTable():settings()}</main>`}
+function routeBoard(){return `<div class="title"><h1>Location assignments</h1>${button('New location',"info('location')")}${button('Add device',"info('device')")}</div><div class="routelayout"><div>${[...locations,{name:'',city:'',owner:''}].map(l=>{const assigned=devices.filter(d=>d.route===l.name);return `<section class="routebox"><div class="routehead"><h2>${l.name||'Unassigned'}</h2><small>${l.name?l.city+' · '+assigned.length+' devices · owner '+l.owner:'Devices waiting for a location'}</small>${l.name?button('Manage location',"info('manage')"):''}</div>${table(assigned,true)}${l.name?`<div class="statusfoot"><span class="good">Tunnel connected</span><span class="mono">${l.relay}</span></div>`:'<div class="statusfoot">Choose a device to assign its traffic.</div>'}</section>`}).join('')}</div><aside class="sideinfo"><h2>Network</h2><dl><dt>Devices online</dt><dd>${onlineCount()} / 6</dd><dt>Active locations</dt><dd>2</dd><dt>Free keys</dt><dd>2</dd><dt>Traffic, 30 days</dt><dd>206 GB</dd></dl><div class="section"><h2>Recent changes</h2><p>Home desktop registered<br><small>Today, 10:42 · Alice</small></p><p>Phone moved to Australia<br><small>Today, 09:18 · Alice</small></p><p>Old laptop removed<br><small>18 Nov · history retained</small></p></div><div class="section"><h2>Usage archive</h2><p>Traffic from removed devices remains visible.</p>${link('Open device statistics',"go('usage')")}</div></aside></div>`}
+function routes(){return header(false)+`<div class="shell">${nav('rail')}<main>${screen==='devices'?routeBoard():screen==='usage'?usage():screen==='locations'?locationTable():settings()}</main></div>`}
+function render(){document.getElementById('app').className='app '+direction;document.getElementById('app').innerHTML=({workbench,register,split,routes})[direction]()}
+render();
+</script>
+</body>
+</html>

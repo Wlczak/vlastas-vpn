@@ -1,5 +1,7 @@
 # Frontend proposal — review before implementation
 
+Four alternative layouts are now available: [compare the directions](design-directions-comparison.html), [try the previews](design-directions.html), or read the [comparison notes](DESIGN-DIRECTIONS.md). The proposal below is preserved while a direction is chosen.
+
 Open [the standalone proposal](frontend-proposal.html) in a browser. It works from a local file, requires no installation and makes no network requests. Every account, graph, key and connection shown is sample data. Actions demonstrate a proposed flow; they do not operate the backend or generate credentials.
 
 This revision follows the request for a friendly, utilitarian interface with less startup styling. It opens on **Devices**, with ordinary tabs for **Devices** and **Locations**. Administrators also get **Usage**, **Users** and **Settings**. **My account** is available beside the signed-in name.
