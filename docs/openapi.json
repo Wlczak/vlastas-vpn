@@ -1743,6 +1743,20 @@
             "description": "Permission denied"
           }
         }
+      },
+      "get": {
+        "summary": "GET /admin/invitations",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          }
+        }
       }
     },
     "/admin/accounts": {
@@ -1816,6 +1830,78 @@
     "/groups/{id}/claim": {
       "post": {
         "summary": "POST /groups/{id}/claim",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/admin/settings": {
+      "get": {
+        "summary": "GET /admin/settings",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          }
+        }
+      },
+      "patch": {
+        "summary": "PATCH /admin/settings",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          }
+        }
+      }
+    },
+    "/admin/usage": {
+      "get": {
+        "summary": "GET /admin/usage",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          }
+        }
+      }
+    },
+    "/admin/invitations/{id}": {
+      "delete": {
+        "summary": "DELETE /admin/invitations/{id}",
         "responses": {
           "200": {
             "description": "Success"

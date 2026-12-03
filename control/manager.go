@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Wlczak/vlastas-vpn/auth"
+	"github.com/Wlczak/vlastas-vpn/metrics"
 	"github.com/Wlczak/vlastas-vpn/routing"
 	"github.com/Wlczak/vlastas-vpn/state"
 	"github.com/Wlczak/vlastas-vpn/storage"
@@ -54,6 +55,8 @@ type runtime struct {
 	phase, applied, err string
 }
 type Manager struct {
+	usage             *metrics.Recorder
+	lastFlush         time.Time
 	previousRx        map[string]uint64
 	previousHandshake map[string]time.Time
 	policyMu          sync.Mutex
@@ -110,6 +113,7 @@ func New(repo Repository, catalog Catalog, d *routing.Dispatcher, peers routing.
 			adopt(&m.s, admin, m.now())
 		}
 	}
+	m.initMetrics()
 	for i := range m.s.Operations {
 		if pending(m.s.Operations[i]) {
 			m.s.Operations[i].Phase = "failed"

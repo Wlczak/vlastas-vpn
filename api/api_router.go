@@ -286,6 +286,37 @@ func SetupApiRouter(r *gin.RouterGroup, m *control.Manager, accounts *auth.Servi
 		}
 		c.JSON(200, v)
 	})
+	r.GET("/admin/settings", func(c *gin.Context) {
+		v, err := access(c, m).Settings()
+		if err != nil {
+			failure(c, err)
+			return
+		}
+		c.JSON(200, v)
+	})
+	r.PATCH("/admin/settings", func(c *gin.Context) {
+		var q struct {
+			Cleanup  *string `json:"cleanup_timeout"`
+			Endpoint *string `json:"public_endpoint"`
+		}
+		if !body(c, &q) {
+			return
+		}
+		v, err := access(c, m).UpdateSettings(q.Cleanup, q.Endpoint)
+		if err != nil {
+			failure(c, err)
+			return
+		}
+		c.JSON(200, v)
+	})
+	r.GET("/admin/usage", func(c *gin.Context) {
+		v, err := access(c, m).Statistics(c.Query("user_id"), c.Query("group_id"))
+		if err != nil {
+			failure(c, err)
+			return
+		}
+		c.JSON(200, v)
+	})
 	legacyRoutes(r, m)
 	return r
 }

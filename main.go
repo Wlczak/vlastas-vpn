@@ -72,6 +72,8 @@ func initialize(db *storage.Store, key string, port uint16) (string, error) {
 	}
 	s.Settings["down_private_key"] = key
 	s.Settings["listen_port"] = strconv.Itoa(int(port))
+	s.Settings["api_address"] = env("VVPN_API_ADDR", "127.0.0.1:8080")
+	s.Settings["database_path"] = env("VVPN_DB_PATH", filepath.Join("data", "state.db"))
 	if err = db.Save(s); err != nil {
 		return "", err
 	}
@@ -128,6 +130,8 @@ func run(ctx context.Context) (runErr error) {
 	tickDone := make(chan struct{})
 	go func() {
 		defer close(tickDone)
+		maintenance := time.NewTicker(15 * time.Second)
+		defer maintenance.Stop()
 		ticker := time.NewTicker(100 * time.Millisecond)
 		defer ticker.Stop()
 		for {
@@ -136,6 +140,10 @@ func run(ctx context.Context) (runErr error) {
 				return
 			case <-ticker.C:
 				m.Tick()
+			case <-maintenance.C:
+				if err := m.Maintenance(); err != nil {
+					log.Printf("maintenance: %v", err)
+				}
 			}
 		}
 	}()
@@ -168,6 +176,9 @@ drain:
 	poll.Stop()
 	m.Close()
 	listener.Close()
+	if err := m.FlushUsage(); err != nil {
+		result = errors.Join(result, fmt.Errorf("flush usage: %w", err))
+	}
 	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := server.Shutdown(shutdown); err != nil {

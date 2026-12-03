@@ -183,7 +183,7 @@ func (s *Service) invite(role, reset string, expires time.Time) (Token, error) {
 		return Token{}, err
 	}
 	_, err = s.db.Exec("INSERT INTO invitations(hash,role,expires,reset_user) VALUES(?,?,?,?)", digest(raw), role, expires.Unix(), reset)
-	return Token{Token: raw, Expires: expires}, err
+	return Token{ID: digest(raw), Token: raw, Expires: expires}, err
 }
 func (s *Service) Bootstrap() (Token, error) {
 	raw, err := random()
@@ -209,7 +209,7 @@ func (s *Service) Bootstrap() (Token, error) {
 	if _, err = tx.Exec("INSERT INTO invitations(hash,role,expires) VALUES(?,'admin',?)", digest(raw), expires.Unix()); err != nil {
 		return Token{}, err
 	}
-	return Token{Token: raw, Expires: expires}, tx.Commit()
+	return Token{ID: digest(raw), Token: raw, Expires: expires}, tx.Commit()
 }
 func (s *Service) Redeem(token, name, password string) (Account, error) {
 	name = strings.ToLower(strings.TrimSpace(name))
@@ -505,3 +505,49 @@ func (s *Service) Prune() error {
 	return err
 }
 func (e *Error) String() string { return fmt.Sprint(e.Code, ": ", e.Message) }
+
+type Invitation struct {
+	ID        string    `json:"id"`
+	Role      string    `json:"role"`
+	Expires   time.Time `json:"expires_at"`
+	ResetUser string    `json:"reset_user,omitempty"`
+}
+
+func (s *Service) Invitations(actor string) ([]Invitation, error) {
+	if err := s.admin(actor); err != nil {
+		return nil, err
+	}
+	rows, err := s.db.Query("SELECT hash,role,expires,reset_user FROM invitations WHERE used=0 AND expires>?", s.now().Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := []Invitation{}
+	for rows.Next() {
+		var v Invitation
+		var expires int64
+		if err = rows.Scan(&v.ID, &v.Role, &expires, &v.ResetUser); err != nil {
+			return nil, err
+		}
+		v.Expires = time.Unix(expires, 0)
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+func (s *Service) RevokeInvitation(actor, id string) error {
+	if err := s.admin(actor); err != nil {
+		return err
+	}
+	result, err := s.db.Exec("DELETE FROM invitations WHERE hash=? AND used=0", id)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fail(404, "invitation not found")
+	}
+	return nil
+}

@@ -188,6 +188,21 @@ func authRoutes(r *gin.RouterGroup, m *control.Manager, s *auth.Service, o AuthO
 		}
 		c.Status(204)
 	})
+	r.GET("/admin/invitations", func(c *gin.Context) {
+		v, err := s.Invitations(actor(c).ID)
+		if err != nil {
+			failure(c, err)
+			return
+		}
+		c.JSON(200, v)
+	})
+	r.DELETE("/admin/invitations/:id", func(c *gin.Context) {
+		if err := s.RevokeInvitation(actor(c).ID, c.Param("id")); err != nil {
+			failure(c, err)
+			return
+		}
+		c.Status(204)
+	})
 	r.POST("/admin/invitations", func(c *gin.Context) {
 		v, err := s.Invite(actor(c).ID, "")
 		if err != nil {
