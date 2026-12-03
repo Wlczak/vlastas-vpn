@@ -23,6 +23,8 @@ type Config struct {
 	MTU                                     int
 }
 type Dialog struct {
+	OwnKey                                                     bool
+	PublicKey                                                  string
 	CanStart, CanStop                                          bool
 	GroupClaim                                                 bool
 	Principal                                                  auth.Principal
@@ -56,7 +58,7 @@ func (h *Handler) dialogData(c *gin.Context, kind, id string) (Dialog, error) {
 		d.Title = "Add device"
 		d.Submit = "Register device"
 		d.Keygen = true
-		d.Fields = []Field{field("name", "Device name", "text", "", true), field("public_key", "WireGuard public key", "text", "", true)}
+		d.Fields = []Field{field("name", "Device name", "text", "", true)}
 		groups, err := a.Groups()
 		if err != nil {
 			return d, err
@@ -432,6 +434,12 @@ func (h *Handler) action(c *gin.Context) {
 			d = fresh
 		}
 		d.Error = errorText(err)
+		if d.Keygen {
+			d.OwnKey = c.PostForm("own_key") == "true"
+			if d.OwnKey {
+				d.PublicKey = c.PostForm("public_key")
+			}
+		}
 		for i := range d.Fields {
 			if d.Fields[i].Type != "password" {
 				d.Fields[i].Value = c.PostForm(d.Fields[i].Name)

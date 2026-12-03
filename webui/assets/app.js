@@ -11,7 +11,7 @@
  }
  function base64(bytes) { return btoa(String.fromCharCode(...new Uint8Array(bytes))); }
  function initContent() {
-  const keyInput=body.querySelector("[name=public_key]");if(keyInput&&generated&&keyInput.value===generated.publicKey)keyInput.readOnly=true;
+  const keyInput=body.querySelector("[name=public_key]");if(keyInput&&generated&&!body.querySelector("[data-own-key]").checked)keyInput.value=generated.publicKey;
   const secret=document.querySelector('[data-secret]');if(secret&&secret.value.startsWith('/accept-invite'))secret.value=new URL(secret.value,location.origin).href;
   const invitation=document.getElementById('invitation-token');if(invitation){const token=new URLSearchParams(location.hash.slice(1)).get('token');if(token){invitation.value=token;history.replaceState(null,'',location.pathname);}}
   const config=body.querySelector('[data-client-config]');if(config){const local=generated&&generated.publicKey===config.dataset.publicKey;body.querySelector('[data-download-config]').hidden=!local;body.querySelector('[data-generated-only]').hidden=!local;body.querySelector('[data-existing-only]').hidden=!!local;}
@@ -21,18 +21,6 @@
   if(target.matches('[aria-disabled=true]')){event.preventDefault();return;}
   if(target.matches('[data-close-dialog]'))closeDialog();
   if(target.matches('[data-finish-device]'))closeDialog();
-  if(target.matches('[data-generate-key]')){
-   const error=body.querySelector('[data-key-error]');error.hidden=true;target.disabled=true;
-   try {
-    if(!crypto.subtle)throw new Error('Key generation requires HTTPS or localhost. You can paste an existing public key instead.');
-    const pair=await crypto.subtle.generateKey({name:'X25519'},true,['deriveBits']);
-    const jwk=await crypto.subtle.exportKey('jwk',pair.privateKey);
-    const publicKey=base64(await crypto.subtle.exportKey('raw',pair.publicKey));
-    const privateKey=jwk.d.replace(/-/g,'+').replace(/_/g,'/');
-    generated={publicKey,privateKey:privateKey+'='.repeat((4-privateKey.length%4)%4)};downloaded=false;
-    const input=body.querySelector('[name=public_key]');input.value=publicKey;input.readOnly=true;target.textContent='Generate another key';
-   }catch(e){error.textContent='This browser could not generate a WireGuard key. Use a current browser over HTTPS or paste an existing public key. '+(e.message||'');error.hidden=false;}finally{target.disabled=false;}
-  }
   if(target.matches('[data-copy]')){
    const input=document.getElementById(target.dataset.copy);try{await navigator.clipboard.writeText(input.value);toast('Copied.');}catch{input.focus();input.select();toast('Select and copy the value manually.');}
   }
@@ -47,11 +35,39 @@
    const url=URL.createObjectURL(new Blob([text],{type:'text/plain'})),a=document.createElement('a');a.href=url;a.download=`${deviceName}_vlastasVPN.conf`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);downloaded=true;toast('Configuration downloaded. Keep it private; it contains the client key.');
   }
  });
+ document.addEventListener('change',event=>{
+  const checkbox=event.target;if(!checkbox.matches('[data-own-key]'))return;
+  const form=checkbox.form,input=form.querySelector('[name=public_key]');
+  form.querySelector('#own-key-field').hidden=!checkbox.checked;input.type=checkbox.checked?'text':'hidden';input.required=checkbox.checked;input.value='';generated=null;downloaded=false;
+  form.querySelector('[data-key-error]').hidden=true;if(checkbox.checked)input.focus();
+ });
  document.addEventListener('input',event=>{
   const input=event.target;if(!input.matches('[data-filter-select]'))return;
   const select=document.getElementById(input.dataset.filterSelect);if(!select._options)select._options=Array.from(select.options).map(o=>({value:o.value,text:o.text}));
   const selected=select.value,query=input.value.toLowerCase();select.replaceChildren();for(const option of select._options){if(option.text.toLowerCase().includes(query)){const node=new Option(option.text,option.value);node.selected=option.value===selected;select.add(node);}}
  });
+ document.addEventListener('htmx:confirm',async event=>{
+  const form=event.detail.elt,submitter=event.detail.triggeringEvent?.submitter;
+  if(form.matches('[data-device-create]')&&!form.querySelector('[data-own-key]').checked&&!form.querySelector('[name=public_key]').value){
+   event.preventDefault();
+   if(form.dataset.generating)return;
+   form.dataset.generating='true';if(submitter)submitter.disabled=true;
+   const error=form.querySelector('[data-key-error]');error.hidden=true;
+   try{
+    if(!crypto.subtle)throw new Error('Key generation requires HTTPS or localhost.');
+    const pair=await crypto.subtle.generateKey({name:'X25519'},true,['deriveBits']);
+    const jwk=await crypto.subtle.exportKey('jwk',pair.privateKey);
+    const publicKey=base64(await crypto.subtle.exportKey('raw',pair.publicKey));
+    const privateKey=jwk.d.replace(/-/g,'+').replace(/_/g,'/');
+    if(!form.isConnected||form.querySelector('[data-own-key]').checked)return;
+    generated={publicKey,privateKey:privateKey+'='.repeat((4-privateKey.length%4)%4)};downloaded=false;
+    form.querySelector('[name=public_key]').value=publicKey;
+   }catch(e){error.textContent='Could not generate a key. Use HTTPS or localhost, or select “Use my own public key”.';error.hidden=false;}
+   finally{delete form.dataset.generating;if(submitter)submitter.disabled=false;}
+   if(form.isConnected&&form.querySelector('[name=public_key]').value)event.detail.issueRequest(true);
+   return;
+  }
+ },true);
  document.addEventListener('submit',event=>{
   const submitter=event.submitter;
   if(submitter&&submitter.dataset.confirm&&!confirm(submitter.dataset.confirm)){event.preventDefault();event.stopImmediatePropagation();}
