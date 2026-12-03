@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"github.com/Wlczak/vlastas-vpn/auth"
 	"github.com/Wlczak/vlastas-vpn/control"
 	"github.com/Wlczak/vlastas-vpn/routing"
 	"github.com/Wlczak/vlastas-vpn/state"
@@ -52,20 +53,23 @@ func TestManagementAPI(t *testing.T) {
 			t.Errorf("close database: %v", err)
 		}
 	}()
+	accounts, token := seedAuth(t, db)
+	_ = token
 	d := routing.New()
 	defer func() { _ = d.Close() }()
-	m, err := control.New(db, testCatalog{}, d, testPeers{}, func(vpn.VpnConfig, func([]byte)) (vpn.PacketGateway, error) { return testGateway{}, nil })
+	m, err := control.New(db, testCatalog{}, d, testPeers{}, func(vpn.VpnConfig, func([]byte)) (vpn.PacketGateway, error) { return testGateway{}, nil }, accounts)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer m.Close()
 	r := gin.New()
-	SetupApiRouter(r.Group("/api/v1"), m)
+	SetupApiRouter(r.Group("/api/v1"), m, accounts)
 	request := func(method, path, raw string, want int) map[string]any {
 		t.Helper()
 		w := httptest.NewRecorder()
 		req := httptest.NewRequest(method, "/api/v1"+path, strings.NewReader(raw))
 		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+token)
 		r.ServeHTTP(w, req)
 		if w.Code != want {
 			t.Fatalf("%s %s: %d %s", method, path, w.Code, w.Body.String())
@@ -126,15 +130,17 @@ func TestOpenAPICoversEveryRoute(t *testing.T) {
 			t.Errorf("close database: %v", err)
 		}
 	}()
+	accounts, token := seedAuth(t, db)
+	_ = token
 	d := routing.New()
 	defer func() { _ = d.Close() }()
-	m, err := control.New(db, testCatalog{}, d, testPeers{}, func(vpn.VpnConfig, func([]byte)) (vpn.PacketGateway, error) { return testGateway{}, nil })
+	m, err := control.New(db, testCatalog{}, d, testPeers{}, func(vpn.VpnConfig, func([]byte)) (vpn.PacketGateway, error) { return testGateway{}, nil }, accounts)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer m.Close()
 	r := gin.New()
-	SetupApiRouter(r.Group("/api/v1"), m)
+	SetupApiRouter(r.Group("/api/v1"), m, accounts)
 	raw, err := os.ReadFile("../docs/openapi.json")
 	if err != nil {
 		t.Fatal(err)
@@ -159,4 +165,22 @@ func TestOpenAPICoversEveryRoute(t *testing.T) {
 			t.Errorf("undocumented %s %s", route.Method, path)
 		}
 	}
+}
+
+func seedAuth(t *testing.T, db *storage.Store) (*auth.Service, string) {
+	t.Helper()
+	s := auth.New(db.Database())
+	invite, err := s.Bootstrap()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.Redeem(invite.Token, "admin", "a long password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := s.IssueToken(a.ID, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, token.Token
 }

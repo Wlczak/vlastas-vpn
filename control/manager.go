@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Wlczak/vlastas-vpn/auth"
 	"github.com/Wlczak/vlastas-vpn/routing"
 	"github.com/Wlczak/vlastas-vpn/state"
 	"github.com/Wlczak/vlastas-vpn/storage"
@@ -48,6 +49,10 @@ type runtime struct {
 	phase, applied, err string
 }
 type Manager struct {
+	policyMu   sync.Mutex
+	accounts   *auth.Service
+	blocked    map[string]bool
+	activity   map[string]time.Time
 	mu         sync.Mutex
 	repo       Repository
 	s          storage.Snapshot
@@ -79,7 +84,7 @@ func clone(s storage.Snapshot) storage.Snapshot {
 	}
 	return out
 }
-func New(repo Repository, catalog Catalog, d *routing.Dispatcher, peers routing.Peers, factory Factory) (*Manager, error) {
+func New(repo Repository, catalog Catalog, d *routing.Dispatcher, peers routing.Peers, factory Factory, identities ...*auth.Service) (*Manager, error) {
 	s, err := repo.Load()
 	if err != nil {
 		return nil, err
@@ -87,7 +92,17 @@ func New(repo Repository, catalog Catalog, d *routing.Dispatcher, peers routing.
 	if factory == nil {
 		factory = vpn.StartGroup
 	}
-	m := &Manager{repo: repo, s: s, catalog: catalog, dispatcher: d, peers: peers, factory: factory, running: map[string]*runtime{}, now: time.Now}
+	m := &Manager{blocked: map[string]bool{}, activity: map[string]time.Time{}, repo: repo, s: s, catalog: catalog, dispatcher: d, peers: peers, factory: factory, running: map[string]*runtime{}, now: time.Now}
+	if len(identities) > 0 {
+		m.accounts = identities[0]
+		admin, err := m.accounts.FirstAdmin()
+		if err != nil {
+			return nil, err
+		}
+		if admin != "" {
+			adopt(&m.s, admin, m.now())
+		}
+	}
 	for i := range m.s.Operations {
 		if pending(m.s.Operations[i]) {
 			m.s.Operations[i].Phase = "failed"
@@ -103,11 +118,19 @@ func New(repo Repository, catalog Catalog, d *routing.Dispatcher, peers routing.
 	if err = repo.Save(m.s); err != nil {
 		return nil, err
 	}
-	for _, dev := range s.Devices {
+	for _, dev := range m.s.Devices {
+		if m.accounts != nil && dev.OwnerID != "" {
+			if _, e := m.accounts.Account(dev.OwnerID); e != nil {
+				m.blocked[dev.ID] = true
+				continue
+			}
+		}
 		if err = peers.AddPeer(dev.PublicKey, dev.Address); err != nil {
 			return nil, fmt.Errorf("restore client peer: %w", err)
 		}
-		d.Assign(dev.ID, dev.GroupID, netip.MustParseAddr(dev.Address))
+		if dev.GroupID != "" {
+			d.Assign(dev.ID, dev.GroupID, netip.MustParseAddr(dev.Address))
+		}
 	}
 	return m, nil
 }
@@ -142,6 +165,9 @@ func (m *Manager) device(id string) (storage.Device, error) {
 	return storage.Device{}, bad(404, "device not found")
 }
 func (m *Manager) busy(group string) bool {
+	if group == "" {
+		return false
+	}
 	for _, o := range m.s.Operations {
 		if !pending(o) {
 			continue
@@ -152,7 +178,7 @@ func (m *Manager) busy(group string) bool {
 	}
 	return false
 }
-func (m *Manager) Snapshot() storage.Snapshot {
+func (m *Manager) snapshot() storage.Snapshot {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s := clone(m.s)
@@ -173,7 +199,7 @@ func (m *Manager) Snapshot() storage.Snapshot {
 	s.Settings = nil
 	return s
 }
-func (m *Manager) Groups() []GroupStatus {
+func (m *Manager) groups() []GroupStatus {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := make([]GroupStatus, 0, len(m.s.Groups))
@@ -196,9 +222,9 @@ func (m *Manager) Groups() []GroupStatus {
 	}
 	return out
 }
-func (m *Manager) Locations() state.CatalogView { return m.catalog.View() }
+func (m *Manager) locations() state.CatalogView { return m.catalog.View() }
 func validName(s string) bool                   { return strings.TrimSpace(s) != "" && len(s) <= 128 }
-func (m *Manager) CreateCredential(name, key, address string, port uint16) (storage.Credential, error) {
+func (m *Manager) createCredential(name, key, address string, port uint16) (storage.Credential, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.mutable(); err != nil {
@@ -233,7 +259,7 @@ func (m *Manager) CreateCredential(name, key, address string, port uint16) (stor
 	c.PrivateKey = ""
 	return c, nil
 }
-func (m *Manager) DeleteCredential(cid string) error {
+func (m *Manager) deleteCredential(cid string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.mutable(); err != nil {
@@ -253,7 +279,7 @@ func (m *Manager) DeleteCredential(cid string) error {
 	}
 	return bad(404, "credential not found")
 }
-func (m *Manager) CreateGroup(name, credential, hostname string) (storage.Group, storage.Operation, error) {
+func (m *Manager) createGroup(name, credential, hostname string, owner ...string) (storage.Group, storage.Operation, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.mutable(); err != nil {
@@ -277,8 +303,13 @@ func (m *Manager) CreateGroup(name, credential, hostname string) (storage.Group,
 	if _, err := m.catalog.Resolve(hostname); err != nil {
 		return storage.Group{}, storage.Operation{}, m.relayError()
 	}
-	g := storage.Group{ID: id(), Name: name, CredentialID: credential, Location: hostname, Enabled: true}
-	o := storage.Operation{ID: id(), Kind: "start", GroupID: g.ID, Phase: "starting"}
+	uid := ""
+	if len(owner) > 0 {
+		uid = owner[0]
+	}
+	now := m.now()
+	g := storage.Group{ID: id(), Name: name, CredentialID: credential, Location: hostname, Enabled: true, OwnerID: uid, CreatedAt: now, OwnedSince: now, OwnerActivity: now, LastActivity: now}
+	o := storage.Operation{ID: id(), Kind: "start", GroupID: g.ID, Phase: "starting", ActorID: uid}
 	s := clone(m.s)
 	s.Groups = append(s.Groups, g)
 	s.Operations = append(s.Operations, o)
@@ -294,7 +325,7 @@ func (m *Manager) relayError() error {
 	}
 	return bad(400, "relay must be an active IPv4 WireGuard hostname")
 }
-func (m *Manager) GroupAction(gid, kind, target string) (storage.Operation, error) {
+func (m *Manager) groupAction(gid, kind, target string, actor ...string) (storage.Operation, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.mutable(); err != nil {
@@ -326,7 +357,11 @@ func (m *Manager) GroupAction(gid, kind, target string) (storage.Operation, erro
 	if kind == "start" && r != nil && r.gateway != nil {
 		return storage.Operation{}, bad(409, "group is already running")
 	}
-	o := storage.Operation{ID: id(), Kind: kind, GroupID: gid, Target: target, Phase: "starting"}
+	uid := ""
+	if len(actor) > 0 {
+		uid = actor[0]
+	}
+	o := storage.Operation{ID: id(), Kind: kind, GroupID: gid, Target: target, Phase: "starting", ActorID: uid}
 	if r != nil && r.gateway != nil {
 		o.Phase = "draining"
 		o.Deadline = m.now().Add(30 * time.Second)
@@ -368,7 +403,7 @@ func clientAddress(text string) (netip.Addr, error) {
 	}
 	return a, nil
 }
-func (m *Manager) AddDevice(key, gid, address string) (storage.Device, error) {
+func (m *Manager) addDevice(key, gid, address string, owner ...string) (storage.Device, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.mutable(); err != nil {
@@ -381,8 +416,10 @@ func (m *Manager) AddDevice(key, gid, address string) (storage.Device, error) {
 	if key == serverPublic {
 		return storage.Device{}, bad(400, "client public key must differ from server key")
 	}
-	if _, err := m.group(gid); err != nil {
-		return storage.Device{}, err
+	if gid != "" {
+		if _, err := m.group(gid); err != nil {
+			return storage.Device{}, err
+		}
 	}
 	if m.busy(gid) {
 		return storage.Device{}, bad(409, "group has a pending operation")
@@ -416,7 +453,14 @@ func (m *Manager) AddDevice(key, gid, address string) (storage.Device, error) {
 	if used[address] {
 		return storage.Device{}, bad(409, "client address already assigned")
 	}
-	d := storage.Device{ID: id(), PublicKey: key, Address: address, GroupID: gid}
+	uid, name := "", "Device"
+	if len(owner) > 0 {
+		uid = owner[0]
+	}
+	if len(owner) > 1 && owner[1] != "" {
+		name = owner[1]
+	}
+	d := storage.Device{ID: id(), PublicKey: key, Address: address, GroupID: gid, OwnerID: uid, Name: name}
 	if err = m.peers.AddPeer(key, address); err != nil {
 		return storage.Device{}, bad(503, "could not configure peer")
 	}
@@ -426,10 +470,12 @@ func (m *Manager) AddDevice(key, gid, address string) (storage.Device, error) {
 		_ = m.peers.RemovePeer(key)
 		return storage.Device{}, err
 	}
-	m.dispatcher.Assign(d.ID, gid, ip)
+	if gid != "" {
+		m.dispatcher.Assign(d.ID, gid, ip)
+	}
 	return d, nil
 }
-func (m *Manager) RevokeDevice(did string) error {
+func (m *Manager) revokeDevice(did string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.mutable(); err != nil {
@@ -458,7 +504,7 @@ func (m *Manager) RevokeDevice(did string) error {
 	}
 	return m.commit(s)
 }
-func (m *Manager) MoveDevice(did, target string) (storage.Operation, error) {
+func (m *Manager) moveDevice(did, target string, actor ...string) (storage.Operation, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.mutable(); err != nil {
@@ -468,8 +514,10 @@ func (m *Manager) MoveDevice(did, target string) (storage.Operation, error) {
 	if err != nil {
 		return storage.Operation{}, err
 	}
-	if _, err = m.group(target); err != nil {
-		return storage.Operation{}, err
+	if target != "" {
+		if _, err = m.group(target); err != nil {
+			return storage.Operation{}, err
+		}
 	}
 	if d.GroupID == target {
 		return storage.Operation{}, bad(409, "device already belongs to group")
@@ -478,10 +526,14 @@ func (m *Manager) MoveDevice(did, target string) (storage.Operation, error) {
 		return storage.Operation{}, bad(409, "source or destination group is busy")
 	}
 	r := m.running[target]
-	if r == nil || r.gateway == nil {
+	if target != "" && (r == nil || r.gateway == nil) {
 		return storage.Operation{}, bad(409, "destination group is not running")
 	}
-	o := storage.Operation{ID: id(), Kind: "move", DeviceID: did, GroupID: d.GroupID, Target: target, Phase: "draining", Deadline: m.now().Add(30 * time.Second)}
+	uid := ""
+	if len(actor) > 0 {
+		uid = actor[0]
+	}
+	o := storage.Operation{ActorID: uid, ID: id(), Kind: "move", DeviceID: did, GroupID: d.GroupID, Target: target, Phase: "draining", Deadline: m.now().Add(30 * time.Second)}
 	s := clone(m.s)
 	s.Operations = append(s.Operations, o)
 	if err = m.commit(s); err != nil {
@@ -493,6 +545,8 @@ func (m *Manager) MoveDevice(did, target string) (storage.Operation, error) {
 
 // Tick advances persisted operations. Call from one reconciliation worker.
 func (m *Manager) Tick() {
+	m.policyMu.Lock()
+	defer m.policyMu.Unlock()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closing {
@@ -536,7 +590,11 @@ func (m *Manager) advance(i int) {
 			}
 			s.Operations[i].Phase = "completed"
 			if m.commit(s) == nil {
-				m.dispatcher.Assign(d.ID, o.Target, ip)
+				if o.Target != "" {
+					m.dispatcher.Assign(d.ID, o.Target, ip)
+				} else {
+					m.dispatcher.Revoke(ip)
+				}
 			}
 			return
 		}
@@ -657,7 +715,7 @@ func (m *Manager) Close() {
 	}
 }
 
-func (m *Manager) ServerInfo() map[string]any {
+func (m *Manager) serverInfo() map[string]any {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	pub, _ := routing.PublicKey(m.s.Settings["down_private_key"])

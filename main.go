@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"encoding/json"
+	"github.com/Wlczak/vlastas-vpn/api"
 	"github.com/Wlczak/vlastas-vpn/auth"
 	"github.com/Wlczak/vlastas-vpn/control"
 	"github.com/Wlczak/vlastas-vpn/routing"
@@ -21,6 +22,7 @@ import (
 	"github.com/Wlczak/vlastas-vpn/storage"
 	"github.com/Wlczak/vlastas-vpn/vpn"
 	"github.com/joho/godotenv"
+	"net"
 )
 
 func main() {
@@ -83,6 +85,13 @@ func run(ctx context.Context) (runErr error) {
 	if err != nil || port == 0 {
 		return fmt.Errorf("VVPN_WG_PORT must be 1..65535")
 	}
+	if os.Getenv("VVPN_ALLOW_INSECURE_HTTP") == "true" {
+		host, _, e := net.SplitHostPort(env("VVPN_API_ADDR", "127.0.0.1:8080"))
+		ip := net.ParseIP(host)
+		if e != nil || (host != "localhost" && (ip == nil || !ip.IsLoopback())) {
+			return fmt.Errorf("insecure HTTP requires a loopback API listener")
+		}
+	}
 	db, err := storage.Open(env("VVPN_DB_PATH", filepath.Join("data", "state.db")))
 	if err != nil {
 		return err
@@ -105,7 +114,8 @@ func run(ctx context.Context) (runErr error) {
 	defer listener.Close()
 	catalog := state.NewCatalog(nil, "")
 	_ = catalog.Refresh(ctx)
-	m, err := control.New(db, catalog, d, listener, nil)
+	accounts := auth.New(db.Database())
+	m, err := control.New(db, catalog, d, listener, nil, accounts)
 	if err != nil {
 		return err
 	}
@@ -129,7 +139,7 @@ func run(ctx context.Context) (runErr error) {
 			}
 		}
 	}()
-	server := &http.Server{Addr: env("VVPN_API_ADDR", "127.0.0.1:8080"), Handler: SetupRouter(m), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
+	server := &http.Server{Addr: env("VVPN_API_ADDR", "127.0.0.1:8080"), Handler: SetupRouter(m, accounts, api.AuthOptions{SecureCookies: os.Getenv("VVPN_ALLOW_INSECURE_HTTP") != "true", PublicOrigin: os.Getenv("VVPN_PUBLIC_ORIGIN")}), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 	serverErr := make(chan error, 1)
 	go func() { serverErr <- server.ListenAndServe() }()
 	log.Printf("management API listening on %s; WireGuard UDP port %d", server.Addr, port)

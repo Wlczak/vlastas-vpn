@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/Wlczak/vlastas-vpn/auth"
 	"github.com/Wlczak/vlastas-vpn/control"
 	"github.com/Wlczak/vlastas-vpn/storage"
 	"github.com/gin-gonic/gin"
@@ -17,6 +18,8 @@ func failure(c *gin.Context, err error) {
 	var e *control.Error
 	if errors.As(err, &e) {
 		c.JSON(e.Code, gin.H{"error": gin.H{"message": e.Message}})
+	} else if ae := new(auth.Error); errors.As(err, &ae) {
+		c.JSON(ae.Code, gin.H{"error": gin.H{"message": ae.Message}})
 	} else {
 		c.JSON(503, gin.H{"error": gin.H{"message": "service unavailable"}})
 	}
@@ -36,17 +39,48 @@ func body(c *gin.Context, v any) bool {
 	}
 	return true
 }
-func SetupApiRouter(r *gin.RouterGroup, m *control.Manager) *gin.RouterGroup {
-	r.GET("/server", func(c *gin.Context) { c.JSON(200, m.ServerInfo()) })
+func SetupApiRouter(r *gin.RouterGroup, m *control.Manager, accounts *auth.Service, options ...AuthOptions) *gin.RouterGroup {
+	o := AuthOptions{SecureCookies: true}
+	if len(options) > 0 {
+		o = options[0]
+	}
+	authRoutes(r, m, accounts, o)
+	r.GET("/server", func(c *gin.Context) {
+		v, err := access(c, m).ServerInfo()
+		if err != nil {
+			failure(c, err)
+			return
+		}
+		c.JSON(200, v)
+	})
+	r.GET("/credential-pool", func(c *gin.Context) {
+		v, err := access(c, m).Pool()
+		if err != nil {
+			failure(c, err)
+			return
+		}
+		c.JSON(200, v)
+	})
 	r.GET("/locations", func(c *gin.Context) {
-		v := m.Locations()
+		v, err := access(c, m).Locations()
+		if err != nil {
+			failure(c, err)
+			return
+		}
 		if v.FetchedAt.IsZero() {
 			c.JSON(503, v)
 			return
 		}
 		c.JSON(200, v)
 	})
-	r.GET("/credentials", func(c *gin.Context) { c.JSON(200, m.Snapshot().Credentials) })
+	r.GET("/credentials", func(c *gin.Context) {
+		v, err := access(c, m).Credentials()
+		if err != nil {
+			failure(c, err)
+			return
+		}
+		c.JSON(200, v)
+	})
 	r.POST("/credentials", func(c *gin.Context) {
 		var q struct {
 			Name       string `json:"name"`
@@ -57,7 +91,7 @@ func SetupApiRouter(r *gin.RouterGroup, m *control.Manager) *gin.RouterGroup {
 		if !body(c, &q) {
 			return
 		}
-		v, err := m.CreateCredential(q.Name, q.PrivateKey, q.Address, q.Port)
+		v, err := access(c, m).CreateCredential(q.Name, q.PrivateKey, q.Address, q.Port)
 		if err != nil {
 			failure(c, err)
 			return
@@ -65,7 +99,12 @@ func SetupApiRouter(r *gin.RouterGroup, m *control.Manager) *gin.RouterGroup {
 		c.JSON(201, v)
 	})
 	r.GET("/credentials/:id", func(c *gin.Context) {
-		for _, v := range m.Snapshot().Credentials {
+		items, err := access(c, m).Credentials()
+		if err != nil {
+			failure(c, err)
+			return
+		}
+		for _, v := range items {
 			if v.ID == c.Param("id") {
 				c.JSON(200, v)
 				return
@@ -74,13 +113,20 @@ func SetupApiRouter(r *gin.RouterGroup, m *control.Manager) *gin.RouterGroup {
 		missing(c)
 	})
 	r.DELETE("/credentials/:id", func(c *gin.Context) {
-		if err := m.DeleteCredential(c.Param("id")); err != nil {
+		if err := access(c, m).DeleteCredential(c.Param("id")); err != nil {
 			failure(c, err)
 			return
 		}
 		c.Status(204)
 	})
-	r.GET("/groups", func(c *gin.Context) { c.JSON(200, m.Groups()) })
+	r.GET("/groups", func(c *gin.Context) {
+		v, err := access(c, m).Groups()
+		if err != nil {
+			failure(c, err)
+			return
+		}
+		c.JSON(200, v)
+	})
 	r.POST("/groups", func(c *gin.Context) {
 		var q struct {
 			Name         string `json:"name"`
@@ -90,7 +136,7 @@ func SetupApiRouter(r *gin.RouterGroup, m *control.Manager) *gin.RouterGroup {
 		if !body(c, &q) {
 			return
 		}
-		g, o, err := m.CreateGroup(q.Name, q.CredentialID, q.Hostname)
+		g, o, err := access(c, m).CreateGroup(q.Name, q.CredentialID, q.Hostname)
 		if err != nil {
 			failure(c, err)
 			return
@@ -99,7 +145,12 @@ func SetupApiRouter(r *gin.RouterGroup, m *control.Manager) *gin.RouterGroup {
 		c.JSON(202, gin.H{"group": g, "operation": o})
 	})
 	r.GET("/groups/:id", func(c *gin.Context) {
-		for _, g := range m.Groups() {
+		items, err := access(c, m).Groups()
+		if err != nil {
+			failure(c, err)
+			return
+		}
+		for _, g := range items {
 			if g.ID == c.Param("id") {
 				c.JSON(200, g)
 				return
@@ -119,7 +170,8 @@ func SetupApiRouter(r *gin.RouterGroup, m *control.Manager) *gin.RouterGroup {
 				}
 				hostname = q.Hostname
 			}
-			o, err := m.GroupAction(c.Param("id"), kind, hostname)
+			force := c.Query("force") == "true"
+			o, err := access(c, m).GroupAction(c.Param("id"), kind, hostname, force)
 			if err != nil {
 				failure(c, err)
 				return
@@ -131,9 +183,17 @@ func SetupApiRouter(r *gin.RouterGroup, m *control.Manager) *gin.RouterGroup {
 	r.POST("/groups/:id/start", action("start"))
 	r.POST("/groups/:id/stop", action("stop"))
 	r.DELETE("/groups/:id", action("delete"))
-	r.GET("/devices", func(c *gin.Context) { c.JSON(200, m.Snapshot().Devices) })
+	r.GET("/devices", func(c *gin.Context) {
+		v, err := access(c, m).Devices()
+		if err != nil {
+			failure(c, err)
+			return
+		}
+		c.JSON(200, v)
+	})
 	r.POST("/devices", func(c *gin.Context) {
 		var q struct {
+			Name      string `json:"name"`
 			PublicKey string `json:"public_key"`
 			GroupID   string `json:"group_id"`
 			Address   string `json:"address"`
@@ -141,7 +201,7 @@ func SetupApiRouter(r *gin.RouterGroup, m *control.Manager) *gin.RouterGroup {
 		if !body(c, &q) {
 			return
 		}
-		v, err := m.AddDevice(q.PublicKey, q.GroupID, q.Address)
+		v, err := access(c, m).AddDevice(q.PublicKey, q.GroupID, q.Address, q.Name)
 		if err != nil {
 			failure(c, err)
 			return
@@ -149,7 +209,12 @@ func SetupApiRouter(r *gin.RouterGroup, m *control.Manager) *gin.RouterGroup {
 		c.JSON(201, v)
 	})
 	r.GET("/devices/:id", func(c *gin.Context) {
-		for _, d := range m.Snapshot().Devices {
+		items, err := access(c, m).Devices()
+		if err != nil {
+			failure(c, err)
+			return
+		}
+		for _, d := range items {
 			if d.ID == c.Param("id") {
 				c.JSON(200, d)
 				return
@@ -157,8 +222,21 @@ func SetupApiRouter(r *gin.RouterGroup, m *control.Manager) *gin.RouterGroup {
 		}
 		missing(c)
 	})
+	r.PATCH("/devices/:id", func(c *gin.Context) {
+		var q struct {
+			Name string `json:"name"`
+		}
+		if !body(c, &q) {
+			return
+		}
+		if err := access(c, m).RenameDevice(c.Param("id"), q.Name); err != nil {
+			failure(c, err)
+			return
+		}
+		c.Status(204)
+	})
 	r.DELETE("/devices/:id", func(c *gin.Context) {
-		if err := m.RevokeDevice(c.Param("id")); err != nil {
+		if err := access(c, m).RevokeDevice(c.Param("id")); err != nil {
 			failure(c, err)
 			return
 		}
@@ -171,16 +249,28 @@ func SetupApiRouter(r *gin.RouterGroup, m *control.Manager) *gin.RouterGroup {
 		if !body(c, &q) {
 			return
 		}
-		v, err := m.MoveDevice(c.Param("id"), q.GroupID)
+		v, err := access(c, m).MoveDevice(c.Param("id"), q.GroupID)
 		if err != nil {
 			failure(c, err)
 			return
 		}
 		accepted(c, v)
 	})
-	r.GET("/operations", func(c *gin.Context) { c.JSON(200, m.Snapshot().Operations) })
+	r.GET("/operations", func(c *gin.Context) {
+		v, err := access(c, m).Operations()
+		if err != nil {
+			failure(c, err)
+			return
+		}
+		c.JSON(200, v)
+	})
 	r.GET("/operations/:id", func(c *gin.Context) {
-		for _, v := range m.Snapshot().Operations {
+		items, err := access(c, m).Operations()
+		if err != nil {
+			failure(c, err)
+			return
+		}
+		for _, v := range items {
 			if v.ID == c.Param("id") {
 				c.JSON(200, v)
 				return

@@ -85,11 +85,11 @@ func fixture(t *testing.T) (*Manager, *memoryRepo, *[]string, *bool, *time.Time)
 }
 func group(t *testing.T, m *Manager, n byte, host string) storage.Group {
 	t.Helper()
-	c, err := m.CreateCredential("key", key(n), fmt.Sprintf("10.64.0.%d", n), 0)
+	c, err := m.createCredential("key", key(n), fmt.Sprintf("10.64.0.%d", n), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, _, err := m.CreateGroup(host, c.ID, host)
+	g, _, err := m.createGroup(host, c.ID, host)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,11 +99,11 @@ func group(t *testing.T, m *Manager, n byte, host string) storage.Group {
 func TestSwitchStopsOldBeforeNewAndFailsClosed(t *testing.T) {
 	m, _, events, fail, _ := fixture(t)
 	g := group(t, m, 1, "br")
-	o, err := m.GroupAction(g.ID, "location", "au")
+	o, err := m.groupAction(g.ID, "location", "au")
 	if err != nil || o.Phase != "draining" {
 		t.Fatal(err)
 	}
-	if _, err = m.GroupAction(g.ID, "stop", ""); err == nil {
+	if _, err = m.groupAction(g.ID, "stop", ""); err == nil {
 		t.Fatal("overlapping operation accepted")
 	}
 	m.Tick()
@@ -113,7 +113,7 @@ func TestSwitchStopsOldBeforeNewAndFailsClosed(t *testing.T) {
 	}
 	*fail = true
 	m.Tick()
-	status := m.Groups()[0]
+	status := m.groups()[0]
 	if status.Phase != "failed" || status.AppliedLocation != "" {
 		t.Fatalf("failed group still applied: %+v", status)
 	}
@@ -121,11 +121,11 @@ func TestSwitchStopsOldBeforeNewAndFailsClosed(t *testing.T) {
 		t.Fatal("gateway still active")
 	}
 	*fail = false
-	if _, err = m.GroupAction(g.ID, "start", ""); err != nil {
+	if _, err = m.groupAction(g.ID, "start", ""); err != nil {
 		t.Fatal(err)
 	}
 	m.Tick()
-	if m.Groups()[0].AppliedLocation != "au" {
+	if m.groups()[0].AppliedLocation != "au" {
 		t.Fatal("retry failed")
 	}
 }
@@ -133,15 +133,15 @@ func TestMoveDrainsAndPersistsAssignment(t *testing.T) {
 	m, r, _, _, now := fixture(t)
 	br := group(t, m, 1, "br")
 	au := group(t, m, 2, "au")
-	dev, err := m.AddDevice(key(3), br.ID, "")
+	dev, err := m.addDevice(key(3), br.ID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	o, err := m.MoveDevice(dev.ID, au.ID)
+	o, err := m.moveDevice(dev.ID, au.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Snapshot().Devices[0].GroupID != br.ID {
+	if m.snapshot().Devices[0].GroupID != br.ID {
 		t.Fatal("moved before drain")
 	}
 	*now = now.Add(30 * time.Second)
@@ -149,7 +149,7 @@ func TestMoveDrainsAndPersistsAssignment(t *testing.T) {
 	if r.s.Devices[0].GroupID != au.ID {
 		t.Fatal("move not persisted")
 	}
-	for _, v := range m.Snapshot().Operations {
+	for _, v := range m.snapshot().Operations {
 		if v.ID == o.ID && v.Phase != "completed" {
 			t.Fatal("not completed")
 		}
@@ -159,13 +159,13 @@ func TestFailedPersistenceDoesNotChangeDesiredState(t *testing.T) {
 	m, r, _, _, _ := fixture(t)
 	g := group(t, m, 1, "br")
 	r.fail = true
-	if _, err := m.GroupAction(g.ID, "location", "au"); err == nil {
+	if _, err := m.groupAction(g.ID, "location", "au"); err == nil {
 		t.Fatal("write failure ignored")
 	}
-	if m.Groups()[0].Location != "br" {
+	if m.groups()[0].Location != "br" {
 		t.Fatal("failed save changed memory")
 	}
-	if _, err := m.AddDevice(key(3), g.ID, netip.MustParseAddr("10.1.0.2").String()); err == nil {
+	if _, err := m.addDevice(key(3), g.ID, netip.MustParseAddr("10.1.0.2").String()); err == nil {
 		t.Fatal("device save failure ignored")
 	}
 	r.fail = false
@@ -173,7 +173,7 @@ func TestFailedPersistenceDoesNotChangeDesiredState(t *testing.T) {
 func TestRestoreUsesRequestedLocationAndInterruptsOldOperation(t *testing.T) {
 	m, r, _, _, _ := fixture(t)
 	g := group(t, m, 1, "br")
-	op, err := m.GroupAction(g.ID, "location", "au")
+	op, err := m.groupAction(g.ID, "location", "au")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,10 +189,10 @@ func TestRestoreUsesRequestedLocationAndInterruptsOldOperation(t *testing.T) {
 	}
 	defer restored.Close()
 	restored.Tick()
-	if restored.Groups()[0].AppliedLocation != "au" {
+	if restored.groups()[0].AppliedLocation != "au" {
 		t.Fatal("desired target not restored")
 	}
-	for _, o := range restored.Snapshot().Operations {
+	for _, o := range restored.snapshot().Operations {
 		if o.ID == op.ID && o.Phase != "failed" {
 			t.Fatal("interrupted op not failed")
 		}
@@ -225,11 +225,11 @@ func TestHardDrainDeadlineAndUnrelatedGroup(t *testing.T) {
 	m, _, events, _, now := fixture(t)
 	br := group(t, m, 1, "br")
 	au := group(t, m, 2, "au")
-	dev, err := m.AddDevice(key(3), br.ID, "")
+	dev, err := m.addDevice(key(3), br.ID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := m.AddDevice(key(4), au.ID, "")
+	other, err := m.addDevice(key(4), au.ID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +239,7 @@ func TestHardDrainDeadlineAndUnrelatedGroup(t *testing.T) {
 	if old.packets != 1 {
 		t.Fatal("flow not forwarded")
 	}
-	op, err := m.GroupAction(br.ID, "location", "au")
+	op, err := m.groupAction(br.ID, "location", "au")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +253,7 @@ func TestHardDrainDeadlineAndUnrelatedGroup(t *testing.T) {
 	}
 	*now = now.Add(2 * time.Second)
 	m.Tick()
-	if m.Groups()[0].Phase == "stopping" {
+	if m.groups()[0].Phase == "stopping" {
 		t.Fatal("drain stopped before deadline")
 	}
 	m.dispatcher.Forward(datagram(other.Address, 2000))
@@ -271,7 +271,7 @@ func TestHardDrainDeadlineAndUnrelatedGroup(t *testing.T) {
 	if len(*events) != n+1 || m.running[br.ID].applied != "au" {
 		t.Fatal("replacement not started")
 	}
-	for _, o := range m.Snapshot().Operations {
+	for _, o := range m.snapshot().Operations {
 		if o.ID == op.ID && o.Phase != "completed" {
 			t.Fatal("switch not completed")
 		}
@@ -281,35 +281,35 @@ func TestDeviceMoveWaitsForUDPIdle(t *testing.T) {
 	m, _, _, _, now := fixture(t)
 	br := group(t, m, 1, "br")
 	au := group(t, m, 2, "au")
-	dev, err := m.AddDevice(key(3), br.ID, "")
+	dev, err := m.addDevice(key(3), br.ID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	m.dispatcher.Forward(datagram(dev.Address, 1000))
-	if _, err = m.MoveDevice(dev.ID, au.ID); err != nil {
+	if _, err = m.moveDevice(dev.ID, au.ID); err != nil {
 		t.Fatal(err)
 	}
 	*now = now.Add(9 * time.Second)
 	m.Tick()
-	if m.Snapshot().Devices[0].GroupID != br.ID {
+	if m.snapshot().Devices[0].GroupID != br.ID {
 		t.Fatal("moved before idle timeout")
 	}
 	*now = now.Add(time.Second)
 	m.Tick()
-	if m.Snapshot().Devices[0].GroupID != au.ID {
+	if m.snapshot().Devices[0].GroupID != au.ID {
 		t.Fatal("move not completed after idle")
 	}
 }
 
 func TestCredentialIdentityUsesDerivedPublicKey(t *testing.T) {
 	m, _, _, _, _ := fixture(t)
-	if _, err := m.CreateCredential("one", key(1), "10.64.0.2", 0); err != nil {
+	if _, err := m.createCredential("one", key(1), "10.64.0.2", 0); err != nil {
 		t.Fatal(err)
 	}
 	raw, _ := base64.StdEncoding.DecodeString(key(1))
 	raw[0] ^= 1
 	equivalent := base64.StdEncoding.EncodeToString(raw)
-	if _, err := m.CreateCredential("same key pair", equivalent, "10.64.0.3", 0); err == nil {
+	if _, err := m.createCredential("same key pair", equivalent, "10.64.0.3", 0); err == nil {
 		t.Fatal("equivalent clamped key accepted as separate credential")
 	}
 }

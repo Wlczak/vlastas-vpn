@@ -6,7 +6,11 @@ import (
 )
 
 func legacyGroup(c *gin.Context, m *control.Manager, id string) (control.GroupStatus, bool) {
-	groups := m.Groups()
+	groups, err := access(c, m).Groups()
+	if err != nil {
+		failure(c, err)
+		return control.GroupStatus{}, false
+	}
 	if id == "" {
 		if len(groups) != 1 {
 			failure(c, &control.Error{Code: 400, Message: "group_id is required unless exactly one group exists"})
@@ -24,7 +28,11 @@ func legacyGroup(c *gin.Context, m *control.Manager, id string) (control.GroupSt
 }
 func legacyRoutes(r *gin.RouterGroup, m *control.Manager) {
 	r.GET("/getLocationList", func(c *gin.Context) {
-		v := m.Locations()
+		v, err := access(c, m).Locations()
+		if err != nil {
+			failure(c, err)
+			return
+		}
 		if v.FetchedAt.IsZero() {
 			failure(c, &control.Error{Code: 503, Message: "relay catalog unavailable"})
 			return
@@ -41,7 +49,12 @@ func legacyRoutes(r *gin.RouterGroup, m *control.Manager) {
 			return
 		}
 		var location any = gin.H{"hostname": g.AppliedLocation}
-		for _, l := range m.Locations().Locations {
+		v, err := access(c, m).Locations()
+		if err != nil {
+			failure(c, err)
+			return
+		}
+		for _, l := range v.Locations {
 			if l.Hostname == g.AppliedLocation {
 				location = l
 				break
@@ -68,7 +81,7 @@ func legacyRoutes(r *gin.RouterGroup, m *control.Manager) {
 		if q.Hostname == "" {
 			q.Hostname = q.LocationHostname
 		}
-		o, err := m.GroupAction(g.ID, "location", q.Hostname)
+		o, err := access(c, m).GroupAction(g.ID, "location", q.Hostname, false)
 		if err != nil {
 			failure(c, err)
 			return
