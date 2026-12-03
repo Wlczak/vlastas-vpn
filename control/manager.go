@@ -39,6 +39,8 @@ type Catalog interface {
 }
 type Factory func(vpn.VpnConfig, func([]byte)) (vpn.PacketGateway, error)
 type GroupStatus struct {
+	Pending         bool               `json:"pending"`
+	PendingPhase    string             `json:"pending_phase,omitempty"`
 	AssignedDevices int                `json:"assigned_devices"`
 	ActiveDevices   int                `json:"active_devices"`
 	Claimable       bool               `json:"claimable"`
@@ -242,7 +244,13 @@ func (m *Manager) groups() []GroupStatus {
 	out := make([]GroupStatus, 0, len(m.s.Groups))
 	for _, g := range m.s.Groups {
 		r := m.running[g.ID]
-		v := GroupStatus{Group: g, Phase: "stopped"}
+		v := GroupStatus{Group: g, Phase: "stopped", Pending: m.busy(g.ID)}
+		for _, o := range m.s.Operations {
+			if o.GroupID == g.ID && o.DeviceID == "" && pending(o) {
+				v.PendingPhase = o.Phase
+				break
+			}
+		}
 		if r != nil {
 			v.Phase = r.phase
 			v.AppliedLocation = r.applied
@@ -347,7 +355,7 @@ func (m *Manager) createGroup(name, credential, hostname string, owner ...string
 	}
 	now := m.now()
 	g := storage.Group{ID: id(), Name: name, CredentialID: credential, Location: hostname, Enabled: true, OwnerID: uid, CreatedAt: now, OwnedSince: now, OwnerActivity: now, LastActivity: now}
-	o := storage.Operation{ID: id(), Kind: "start", GroupID: g.ID, Phase: "starting", ActorID: uid}
+	o := storage.Operation{CreatedAt: m.now(), ResourceName: g.Name, ID: id(), Kind: "start", GroupID: g.ID, Phase: "starting", ActorID: uid}
 	s := clone(m.s)
 	s.Groups = append(s.Groups, g)
 	s.Operations = append(s.Operations, o)
@@ -392,7 +400,7 @@ func (m *Manager) groupAction(gid, kind, target string, actor ...string) (storag
 	if len(actor) > 0 {
 		uid = actor[0]
 	}
-	o := storage.Operation{ID: id(), Kind: kind, GroupID: gid, Target: target, Phase: "starting", ActorID: uid}
+	o := storage.Operation{CreatedAt: m.now(), ResourceName: g.Name, ID: id(), Kind: kind, GroupID: gid, Target: target, Phase: "starting", ActorID: uid}
 	if r != nil && r.gateway != nil {
 		o.Phase = "draining"
 		o.Deadline = m.now().Add(30 * time.Second)
@@ -564,7 +572,7 @@ func (m *Manager) moveDevice(did, target string, actor ...string) (storage.Opera
 	if len(actor) > 0 {
 		uid = actor[0]
 	}
-	o := storage.Operation{ActorID: uid, ID: id(), Kind: "move", DeviceID: did, GroupID: d.GroupID, Target: target, Phase: "draining", Deadline: m.now().Add(30 * time.Second)}
+	o := storage.Operation{CreatedAt: m.now(), ResourceName: d.Name, ActorID: uid, ID: id(), Kind: "move", DeviceID: did, GroupID: d.GroupID, Target: target, Phase: "draining", Deadline: m.now().Add(30 * time.Second)}
 	s := clone(m.s)
 	s.Operations = append(s.Operations, o)
 	if err = m.commit(s); err != nil {

@@ -47,6 +47,9 @@ func (h *Handler) dialogData(c *gin.Context, kind, id string) (Dialog, error) {
 	p := principal(c)
 	d := Dialog{Principal: p, Kind: kind, ID: id, Submit: "Save"}
 	a := h.access(c)
+	if p.Role != "admin" && (kind == "invite" || kind == "credential" || kind == "delete-credential" || kind == "account") {
+		return d, &control.Error{Code: 403, Message: "administrator required"}
+	}
 	switch kind {
 	case "add-device":
 		d.Title = "Add device"
@@ -59,7 +62,7 @@ func (h *Handler) dialogData(c *gin.Context, kind, id string) (Dialog, error) {
 		}
 		options := []Option{{"", "Leave unassigned"}}
 		for _, g := range groups {
-			if g.Phase == "connected" {
+			if g.Phase == "connected" && !g.Pending {
 				options = append(options, Option{g.ID, g.Name + " · " + g.Location})
 			}
 		}
@@ -99,7 +102,7 @@ func (h *Handler) dialogData(c *gin.Context, kind, id string) (Dialog, error) {
 			}
 			options := []Option{{"", "Unassigned — block VPN traffic"}}
 			for _, g := range groups {
-				if g.Phase == "connected" || g.ID == device.GroupID {
+				if (g.Phase == "connected" && !g.Pending) || g.ID == device.GroupID {
 					options = append(options, Option{g.ID, g.Name + " · " + g.Location + " · " + status(g.Phase)})
 				}
 			}
@@ -178,8 +181,8 @@ func (h *Handler) dialogData(c *gin.Context, kind, id string) (Dialog, error) {
 			host = group.Location
 			d.Title = "Manage · " + group.Name
 			d.GroupManage = true
-			d.CanStart = group.Phase == "stopped" || group.Phase == "failed"
-			d.CanStop = group.Phase == "connected"
+			d.CanStart = !group.Pending && (group.Phase == "stopped" || group.Phase == "failed")
+			d.CanStop = !group.Pending && group.Phase == "connected"
 			d.GroupClaim = p.Role == "admin" && group.OwnerID != p.ID
 			if d.GroupClaim {
 				d.Force = true
@@ -213,6 +216,10 @@ func (h *Handler) dialogData(c *gin.Context, kind, id string) (Dialog, error) {
 					d.Blocked = true
 					d.Error = "This location already has a pending operation."
 				}
+			}
+			if group.Pending {
+				d.Blocked = true
+				d.Error = "This location has a pending operation. Wait for it to finish."
 			}
 			d.Details = []Option{{"Status", status(group.Phase)}, {"Applied relay", group.AppliedLocation}, {"Last activity", dateText(group.LastActivity)}}
 		}
@@ -349,16 +356,17 @@ func (h *Handler) action(c *gin.Context) {
 	destination := "/devices"
 	switch kind {
 	case "add-device":
+		var server map[string]any
+		server, err = a.ServerInfo()
+		if err != nil {
+			break
+		}
 		var device storage.Device
 		device, err = a.AddDevice(strings.TrimSpace(c.PostForm("public_key")), c.PostForm("group_id"), "", strings.TrimSpace(c.PostForm("name")))
 		if err == nil {
-			var server map[string]any
-			server, err = a.ServerInfo()
-			if err == nil {
-				d = Dialog{Principal: p, Title: "Device registered", Kind: "created", Config: &Config{PublicKey: device.PublicKey, Address: device.Address, ServerKey: fmt.Sprint(server["public_key"]), Endpoint: fmt.Sprint(server["public_endpoint"]), MTU: 1420}}
-				h.render(c, 200, "dialog", d)
-				return
-			}
+			d = Dialog{Principal: p, Title: "Device registered", Kind: "created", Config: &Config{PublicKey: device.PublicKey, Address: device.Address, ServerKey: fmt.Sprint(server["public_key"]), Endpoint: fmt.Sprint(server["public_endpoint"]), MTU: 1420}}
+			h.render(c, 200, "dialog", d)
+			return
 		}
 	case "device":
 		err = a.RenameDevice(id, strings.TrimSpace(c.PostForm("name")))

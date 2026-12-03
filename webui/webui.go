@@ -52,6 +52,9 @@ type UsageRow struct {
 	Upload, Download                               uint64
 }
 type Page struct {
+	Traffic                                                            uint64
+	TrafficAvailable                                                   bool
+	DeviceOptions, GroupOptions                                        []Option
 	Assignments                                                        map[string]string
 	Screen, Section, Error, Message, Search, DeviceID, UserID, GroupID string
 	Principal                                                          auth.Principal
@@ -130,7 +133,12 @@ func Setup(r *gin.Engine, m *control.Manager, a *auth.Service, options ...api.Au
 	if len(options) > 0 {
 		o = options[0]
 	}
-	funcs := template.FuncMap{"bytes": bytesText, "date": dateText, "recent": recent, "status": status, "add": func(a, b uint64) uint64 { return a + b }, "equal": func(a, b string) bool { return a == b }}
+	funcs := template.FuncMap{"bytes": bytesText, "rate": func(v float64) string {
+		if v < 0 {
+			v = 0
+		}
+		return bytesText(uint64(v)) + "/s"
+	}, "date": dateText, "recent": recent, "status": status, "add": func(a, b uint64) uint64 { return a + b }, "equal": func(a, b string) bool { return a == b }}
 	h := &Handler{manager: m, accounts: a, options: o, templates: template.Must(template.New("web").Funcs(funcs).ParseFS(files, "*.html"))}
 	assets, _ := fs.Sub(files, "assets")
 	r.GET("/assets/*path", gin.WrapH(http.StripPrefix("/assets/", http.FileServer(http.FS(assets)))))
@@ -295,6 +303,13 @@ func (h *Handler) load(c *gin.Context) (Page, error) {
 	if err != nil {
 		return p, err
 	}
+	if p.Principal.Role == "admin" {
+		up, down, e := a.TrafficTotals()
+		if e == nil {
+			p.Traffic = up + down
+			p.TrafficAvailable = true
+		}
+	}
 	p.Available = pool["available"]
 	p.Total = pool["total"]
 	names := map[string]string{p.Principal.ID: p.Principal.Username}
@@ -317,6 +332,11 @@ func (h *Handler) load(c *gin.Context) (Page, error) {
 		return "Another member"
 	}
 	busy := map[string]bool{}
+	for _, g := range groups {
+		if g.Pending {
+			busy[g.ID] = true
+		}
+	}
 	deviceBusy := map[string]bool{}
 	for _, o := range ops {
 		if o.Phase != "completed" && o.Phase != "failed" {
@@ -343,7 +363,10 @@ func (h *Handler) load(c *gin.Context) (Page, error) {
 	}
 	for _, g := range groups {
 		p.Assignments[g.CredentialID] = g.Name
-		v := Group{GroupStatus: g, Owner: owner(g.OwnerID), Manage: g.OwnerID == p.Principal.ID || p.Principal.Role == "admin", Busy: busy[g.ID]}
+		v := Group{GroupStatus: g, Owner: owner(g.OwnerID), Manage: g.OwnerID == p.Principal.ID || p.Principal.Role == "admin", Busy: busy[g.ID] || g.Pending}
+		if g.PendingPhase != "" {
+			v.Phase = g.PendingPhase
+		}
 		for _, d := range p.Devices {
 			if d.GroupID == g.ID {
 				if matches(d) {
@@ -388,9 +411,52 @@ func (h *Handler) page(c *gin.Context) {
 	case "account":
 		p.Tokens, err = h.accounts.Tokens(p.Principal.ID)
 	case "usage":
+		resources, e := h.access(c).ReportingResources()
+		if e != nil {
+			h.problem(c, errorCode(e), errorText(e))
+			return
+		}
+		for _, r := range resources {
+			label := r.Name
+			if r.Removed {
+				label += " (removed)"
+			}
+			if len(r.ID) > 6 {
+				label += " · " + r.ID[:6]
+			}
+			option := Option{r.ID, label}
+			switch r.Kind {
+			case "device":
+				p.DeviceOptions = append(p.DeviceOptions, option)
+			case "group":
+				p.GroupOptions = append(p.GroupOptions, option)
+			}
+		}
 		p.DeviceID = c.Query("device_id")
 		p.UserID = c.Query("user_id")
 		p.GroupID = c.Query("group_id")
+		if p.DeviceID != "" {
+			found := false
+			for _, o := range p.DeviceOptions {
+				if o.Value == p.DeviceID {
+					found = true
+				}
+			}
+			if !found {
+				p.DeviceOptions = append(p.DeviceOptions, Option{p.DeviceID, p.DeviceID})
+			}
+		}
+		if p.GroupID != "" {
+			found := false
+			for _, o := range p.GroupOptions {
+				if o.Value == p.GroupID {
+					found = true
+				}
+			}
+			if !found {
+				p.GroupOptions = append(p.GroupOptions, Option{p.GroupID, p.GroupID})
+			}
+		}
 		if raw := c.Query("days"); raw != "" {
 			p.Days, err = strconv.Atoi(raw)
 			if err != nil {
@@ -442,6 +508,9 @@ func (h *Handler) loginPage(c *gin.Context) {
 	p := Page{Screen: "login"}
 	if c.Query("expired") == "1" {
 		p.Message = "Your session ended. Sign in again to continue."
+	}
+	if c.Query("reset") == "1" {
+		p.Message = "Password saved. Sign in again to continue."
 	}
 	if c.Query("created") == "1" {
 		p.Message = "Account ready. You can sign in now."
@@ -499,7 +568,11 @@ func (h *Handler) redeem(c *gin.Context) {
 		h.render(c, errorCode(err), "page", Page{Screen: "invite", Section: c.PostForm("reset"), Error: errorText(err)})
 		return
 	}
-	h.redirect(c, "/login?created=1")
+	if c.PostForm("reset") == "1" {
+		h.redirect(c, "/login?reset=1")
+	} else {
+		h.redirect(c, "/login?created=1")
+	}
 }
 func (h *Handler) logout(c *gin.Context) {
 	if err := h.accounts.Logout(principal(c)); err != nil {

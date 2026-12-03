@@ -58,6 +58,8 @@
  modal.addEventListener('cancel',event=>{event.preventDefault();closeDialog();});
  document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('.account-menu[open]').forEach(d=>d.open=false);});
  document.addEventListener('click',e=>{document.querySelectorAll('.account-menu[open]').forEach(d=>{if(!d.contains(e.target))d.open=false;});});
+ window.addEventListener('beforeunload',event=>{if(generated&&!downloaded&&body.querySelector('[data-client-config]')){event.preventDefault();event.returnValue='';}});
+ document.addEventListener('htmx:beforeSwap',event=>{if(event.detail.target.id==='app'&&generated&&!downloaded&&body.querySelector('[data-client-config]')&&!confirm('The private key has not been downloaded. Leave and discard it?'))event.detail.shouldSwap=false;});
  document.addEventListener('htmx:beforeRequest',event=>{if(event.detail.elt.matches('[data-poll]')&&(document.hidden||modal.open)){event.preventDefault();return;}if(event.detail.elt.matches('form'))event.detail.elt.querySelectorAll('button:not([type=button])').forEach(b=>b.disabled=true);});
  document.addEventListener('htmx:afterRequest',event=>{if(event.detail.elt.matches('form'))event.detail.elt.querySelectorAll('button:not([type=button])').forEach(b=>b.disabled=false);});
  document.addEventListener('htmx:afterSwap',event=>{

@@ -180,3 +180,27 @@ func (m *Manager) pruneHistory() error {
 	}
 	return m.usage.Prune(m.now())
 }
+
+func (a *Access) ReportingResources() ([]metrics.Resource, error) {
+	_, done, err := a.lock(true)
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	if a.m.usage == nil {
+		return nil, bad(503, "usage repository unavailable")
+	}
+	return a.m.usage.Resources(a.m.now())
+}
+
+func (a *Access) TrafficTotals() (uint64, uint64, error) {
+	_, done, err := a.lock(true)
+	defer done()
+	if err != nil {
+		return 0, 0, err
+	}
+	if a.m.usage == nil {
+		return 0, 0, bad(503, "usage repository unavailable")
+	}
+	return a.m.usage.Totals(a.m.now())
+}
