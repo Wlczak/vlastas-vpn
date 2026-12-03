@@ -21,7 +21,9 @@ This revision follows the request for a friendly, utilitarian interface with les
 
 ## Visual direction
 
-System fonts, a neutral background, simple borders, small corner radii and ordinary buttons. Green is used for the main action and positive status text. Warnings use text and a restrained warning background. There are no decorative icons, avatars, floating dashboard cards, promotional headings or welcome dashboard. Technical explanations appear beside the relevant action or inside expandable details.
+A traditional application page with a white background, familiar Arial/Helvetica typography, blue navigation links and modest bordered tabs for the selected page. Buttons are neutral gray; the main action has a stronger border and weight. Tables have shaded column headings, consistent spacing and visible row separators. Forms retain deliberate sizing, alignment and keyboard focus outlines. Green is reserved for positive status text; warnings and errors remain distinct.
+
+The page stays styled and readable without decorative branding, oversized headings, floating dashboard cards, animations or a retro theme. Statistics use plain summary figures and simple line charts. Technical explanations appear beside the relevant action or inside expandable details. Mobile rows retain their field labels and usable controls.
 
 The prototype controls are collapsed beneath the page under **Prototype options**. Switch account role, light/dark theme or interface state there. Available states include an empty account, no free keys, a location change, failed startup, an expired session and a location where only your devices are active. Switching to a user view returns admin screens to Devices. Direct links to admin screens also respect the preview role.
 
