@@ -55,7 +55,7 @@ While draining, new flows are dropped. Existing TCP flows continue until their s
 
 The old gateway is completely stopped before its replacement starts. A startup failure leaves the group blocked; inspect the operation and retry using the start endpoint or select another relay. Other groups keep forwarding. Device moves drain only the moved device and invalidate its previous flow/queued-reply state at cutover.
 
-The `connected` phase means the local WireGuard device and routing stack started successfully; it does not prove a remote handshake or working internet exit. Verify the live path with the acceptance procedure.
+Group status also exposes upstream byte counters and the latest handshake timestamp when available. The `connected` phase means the local WireGuard device and routing stack started successfully; it does not prove a remote handshake or working internet exit. Verify the live path with the acceptance procedure.
 
 SQLite records requested configuration separately from runtime status. A restart restores enabled groups at their requested locations and marks interrupted operations failed; live transport connections and flow tables do not survive restart. SIGINT/SIGTERM drains traffic for up to 30 seconds before closing the endpoint.
 

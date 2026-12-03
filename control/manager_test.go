@@ -2,6 +2,7 @@ package control
 
 import (
 	"encoding/base64"
+	"encoding/binary"
 	"fmt"
 	"github.com/Wlczak/vlastas-vpn/routing"
 	"github.com/Wlczak/vlastas-vpn/state"
@@ -54,7 +55,12 @@ type gateway struct {
 
 func (g *gateway) Send([]byte) error { g.packets++; return nil }
 func (g *gateway) Close()            { g.closed = true; *g.events = append(*g.events, "stop "+g.name) }
-func key(v byte) string              { b := make([]byte, 32); b[0] = v; return base64.StdEncoding.EncodeToString(b) }
+func key(v byte) string {
+	b := make([]byte, 32)
+	b[0] = v
+	b[10] = v
+	return base64.StdEncoding.EncodeToString(b)
+}
 func fixture(t *testing.T) (*Manager, *memoryRepo, *[]string, *bool, *time.Time) {
 	t.Helper()
 	now := time.Now()
@@ -190,5 +196,120 @@ func TestRestoreUsesRequestedLocationAndInterruptsOldOperation(t *testing.T) {
 		if o.ID == op.ID && o.Phase != "failed" {
 			t.Fatal("interrupted op not failed")
 		}
+	}
+}
+
+func datagram(src string, port uint16) []byte {
+	b := make([]byte, 28)
+	b[0] = 0x45
+	b[2], b[3] = 0, 28
+	b[8] = 64
+	b[9] = 17
+	ip := netip.MustParseAddr(src).As4()
+	copy(b[12:16], ip[:])
+	copy(b[16:20], []byte{8, 8, 8, 8})
+	binary.BigEndian.PutUint16(b[20:22], port)
+	binary.BigEndian.PutUint16(b[22:24], 53)
+	binary.BigEndian.PutUint16(b[24:26], 8)
+	var sum uint32
+	for i := 0; i < 20; i += 2 {
+		sum += uint32(binary.BigEndian.Uint16(b[i : i+2]))
+	}
+	for sum>>16 != 0 {
+		sum = (sum & 65535) + (sum >> 16)
+	}
+	binary.BigEndian.PutUint16(b[10:12], ^uint16(sum))
+	return b
+}
+func TestHardDrainDeadlineAndUnrelatedGroup(t *testing.T) {
+	m, _, events, _, now := fixture(t)
+	br := group(t, m, 1, "br")
+	au := group(t, m, 2, "au")
+	dev, err := m.AddDevice(key(3), br.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := m.AddDevice(key(4), au.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := datagram(dev.Address, 1000)
+	m.dispatcher.Forward(p)
+	old := m.running[br.ID].gateway.(*gateway)
+	if old.packets != 1 {
+		t.Fatal("flow not forwarded")
+	}
+	op, err := m.GroupAction(br.ID, "location", "au")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.dispatcher.Forward(datagram(dev.Address, 1001))
+	if old.packets != 1 {
+		t.Fatal("new flow admitted while draining")
+	}
+	for j := 0; j < 3; j++ {
+		*now = now.Add(9 * time.Second)
+		m.dispatcher.Forward(p)
+	}
+	*now = now.Add(2 * time.Second)
+	m.Tick()
+	if m.Groups()[0].Phase == "stopping" {
+		t.Fatal("drain stopped before deadline")
+	}
+	m.dispatcher.Forward(datagram(other.Address, 2000))
+	if m.running[au.ID].gateway.(*gateway).packets != 1 {
+		t.Fatal("unrelated group interrupted")
+	}
+	*now = now.Add(time.Second)
+	m.Tick()
+	m.Tick()
+	if !old.closed {
+		t.Fatal("old gateway not closed at deadline")
+	}
+	n := len(*events)
+	m.Tick()
+	if len(*events) != n+1 || m.running[br.ID].applied != "au" {
+		t.Fatal("replacement not started")
+	}
+	for _, o := range m.Snapshot().Operations {
+		if o.ID == op.ID && o.Phase != "completed" {
+			t.Fatal("switch not completed")
+		}
+	}
+}
+func TestDeviceMoveWaitsForUDPIdle(t *testing.T) {
+	m, _, _, _, now := fixture(t)
+	br := group(t, m, 1, "br")
+	au := group(t, m, 2, "au")
+	dev, err := m.AddDevice(key(3), br.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.dispatcher.Forward(datagram(dev.Address, 1000))
+	if _, err = m.MoveDevice(dev.ID, au.ID); err != nil {
+		t.Fatal(err)
+	}
+	*now = now.Add(9 * time.Second)
+	m.Tick()
+	if m.Snapshot().Devices[0].GroupID != br.ID {
+		t.Fatal("moved before idle timeout")
+	}
+	*now = now.Add(time.Second)
+	m.Tick()
+	if m.Snapshot().Devices[0].GroupID != au.ID {
+		t.Fatal("move not completed after idle")
+	}
+}
+
+func TestCredentialIdentityUsesDerivedPublicKey(t *testing.T) {
+	m, _, _, _, _ := fixture(t)
+	if _, err := m.CreateCredential("one", key(1), "10.64.0.2", 0); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := base64.StdEncoding.DecodeString(key(1))
+	raw[0] ^= 1
+	equivalent := base64.StdEncoding.EncodeToString(raw)
+	if _, err := m.CreateCredential("same key pair", equivalent, "10.64.0.3", 0); err == nil {
+		t.Fatal("equivalent clamped key accepted as separate credential")
 	}
 }

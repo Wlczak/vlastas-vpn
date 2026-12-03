@@ -28,7 +28,7 @@ A credential address is the IPv4 address assigned to an already registered Mullv
 
 Device addresses, when omitted, allocate the first free address in `10.1.0.2..254`. Public keys and addresses must be unique. Group moves keep the address and endpoint unchanged. Device creation is refused while its group is transitioning. Moves require a running destination group and serialize against transitions on either involved group.
 
-Groups expose `location` (requested hostname), `applied_location` (currently installed hostname), `enabled`, `phase`, and any `error`. Saving a request is not a successful gateway startup. `connected` describes local setup; verify a handshake and actual exit separately.
+Groups include `upstream` byte counters and an optional `last_handshake` timestamp for the real gateway. Groups expose `location` (requested hostname), `applied_location` (currently installed hostname), `enabled`, `phase`, and any `error`. Saving a request is not a successful gateway startup. `connected` describes local setup; verify a handshake and actual exit separately.
 
 Operations expose `id`, `kind`, `group_id`, optional `device_id`, `target`, `phase`, `deadline`, `remaining_flows`, and `error`. Terminal phases are `completed` and `failed`; poll the URL in the response `Location` header. During a location drain, the old hostname remains applied until stopped. There is never a second active location in the same group.
 

@@ -11,6 +11,7 @@ import (
 	"github.com/Wlczak/vlastas-vpn/vpn"
 	"github.com/gin-gonic/gin"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -108,4 +109,46 @@ func TestManagementAPI(t *testing.T) {
 	request("DELETE", "/credentials/"+c["id"].(string), "", 204)
 	request("GET", "/groups/missing", "", 404)
 	request("GET", "/getCurrentLocation", "", 400)
+}
+
+func TestOpenAPICoversEveryRoute(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, err := storage.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	d := routing.New()
+	defer d.Close()
+	m, err := control.New(db, testCatalog{}, d, testPeers{}, func(vpn.VpnConfig, func([]byte)) (vpn.PacketGateway, error) { return testGateway{}, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	r := gin.New()
+	SetupApiRouter(r.Group("/api/v1"), m)
+	raw, err := os.ReadFile("../docs/openapi.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec struct {
+		Paths map[string]map[string]any `json:"paths"`
+	}
+	if err = json.Unmarshal(raw, &spec); err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, methods := range spec.Paths {
+		count += len(methods)
+	}
+	if count != len(r.Routes()) {
+		t.Fatal("spec and route count differ")
+	}
+	for _, route := range r.Routes() {
+		path := strings.TrimPrefix(route.Path, "/api/v1")
+		path = strings.ReplaceAll(path, ":id", "{id}")
+		if spec.Paths[path][strings.ToLower(route.Method)] == nil {
+			t.Errorf("undocumented %s %s", route.Method, path)
+		}
+	}
 }

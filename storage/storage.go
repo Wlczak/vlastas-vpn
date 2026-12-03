@@ -41,7 +41,7 @@ type Operation struct {
 	Phase     string    `json:"phase"`
 	Error     string    `json:"error,omitempty"`
 	Target    string    `json:"target,omitempty"`
-	Deadline  time.Time `json:"deadline,omitempty"`
+	Deadline  time.Time `json:"deadline,omitzero"`
 	Remaining int       `json:"remaining_flows"`
 }
 type Snapshot struct {

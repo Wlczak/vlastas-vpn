@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
+	"strconv"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/Wlczak/vlastas-vpn/helpers"
 	"github.com/Wlczak/vlastas-vpn/routertun"
@@ -123,7 +126,7 @@ func StartVpn(config VpnConfig) (gateway *VpnGateway, resultErr error) {
 // ValidateKey validates a base64-encoded WireGuard key without logging it.
 func ValidateKey(key string) error {
 	b, err := base64.StdEncoding.DecodeString(key)
-	if err != nil || len(b) != 32 {
+	if err != nil || len(b) != 32 || base64.StdEncoding.EncodeToString(b) != key {
 		return fmt.Errorf("WireGuard key must encode 32 bytes")
 	}
 	var nonzero byte
@@ -241,4 +244,41 @@ func (g *VpnGateway) Close() {
 		}
 		g.workers.Wait()
 	})
+}
+
+// UpstreamStats contains only non-secret counters from the upstream device.
+type UpstreamStats struct {
+	LastHandshake *time.Time `json:"last_handshake,omitempty"`
+	ReceiveBytes  uint64     `json:"receive_bytes"`
+	TransmitBytes uint64     `json:"transmit_bytes"`
+}
+
+func (g *VpnGateway) Stats() (UpstreamStats, error) {
+	var out UpstreamStats
+	if g.upDevice == nil {
+		return out, io.ErrClosedPipe
+	}
+	raw, err := g.upDevice.IpcGet()
+	if err != nil {
+		return out, err
+	}
+	for _, line := range strings.Split(raw, "\n") {
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		switch k {
+		case "last_handshake_time_sec":
+			sec, _ := strconv.ParseInt(v, 10, 64)
+			if sec > 0 {
+				at := time.Unix(sec, 0)
+				out.LastHandshake = &at
+			}
+		case "rx_bytes":
+			out.ReceiveBytes, _ = strconv.ParseUint(v, 10, 64)
+		case "tx_bytes":
+			out.TransmitBytes, _ = strconv.ParseUint(v, 10, 64)
+		}
+	}
+	return out, nil
 }

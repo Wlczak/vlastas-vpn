@@ -23,3 +23,17 @@ func TestCloseUnblocksRead(t *testing.T) {
 		t.Fatal("read stuck after close")
 	}
 }
+
+func TestScopedClockCannotRestartAfterClose(t *testing.T) {
+	c := newClock()
+	ran := make(chan struct{}, 1)
+	timer := c.AfterFunc(time.Hour, func() { ran <- struct{}{} })
+	c.Close()
+	timer.Reset(0)
+	c.AfterFunc(0, func() { ran <- struct{}{} })
+	select {
+	case <-ran:
+		t.Fatal("closed clock fired")
+	case <-time.After(10 * time.Millisecond):
+	}
+}

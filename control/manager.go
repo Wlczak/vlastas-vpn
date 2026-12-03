@@ -37,6 +37,7 @@ type Catalog interface {
 }
 type Factory func(vpn.VpnConfig, func([]byte)) (vpn.PacketGateway, error)
 type GroupStatus struct {
+	Stats *vpn.UpstreamStats `json:"upstream,omitempty"`
 	storage.Group
 	Phase           string `json:"phase"`
 	AppliedLocation string `json:"applied_location,omitempty"`
@@ -183,6 +184,13 @@ func (m *Manager) Groups() []GroupStatus {
 			v.Phase = r.phase
 			v.AppliedLocation = r.applied
 			v.Error = r.err
+			if measured, ok := r.gateway.(interface {
+				Stats() (vpn.UpstreamStats, error)
+			}); ok {
+				if stats, err := measured.Stats(); err == nil {
+					v.Stats = &stats
+				}
+			}
 		}
 		out = append(out, v)
 	}
@@ -206,8 +214,10 @@ func (m *Manager) CreateCredential(name, key, address string, port uint16) (stor
 	if err != nil || !ip.Is4() || !ip.IsGlobalUnicast() {
 		return storage.Credential{}, bad(400, "assigned address must be unicast IPv4")
 	}
+	pub, _ := routing.PublicKey(key)
 	for _, c := range m.s.Credentials {
-		if c.PrivateKey == key {
+		existing, _ := routing.PublicKey(c.PrivateKey)
+		if existing == pub {
 			return storage.Credential{}, bad(409, "credential already registered")
 		}
 	}
@@ -366,6 +376,10 @@ func (m *Manager) AddDevice(key, gid, address string) (storage.Device, error) {
 	}
 	if vpn.ValidateKey(key) != nil {
 		return storage.Device{}, bad(400, "invalid public key")
+	}
+	serverPublic, _ := routing.PublicKey(m.s.Settings["down_private_key"])
+	if key == serverPublic {
+		return storage.Device{}, bad(400, "client public key must differ from server key")
 	}
 	if _, err := m.group(gid); err != nil {
 		return storage.Device{}, err

@@ -27,6 +27,8 @@ type Interface struct {
 }
 type Router struct {
 	Stack    *stack.Stack
+	clock    *scopedClock
+	once     sync.Once
 	Up, Down *Interface
 }
 type netTun struct {
@@ -39,10 +41,12 @@ type netTun struct {
 	nic      tcpip.NICID
 	done     chan struct{}
 	once     sync.Once
+	notifyMu sync.Mutex
 }
 
 func New() *Router {
-	return &Router{Stack: stack.New(stack.Options{NetworkProtocols: []stack.NetworkProtocolFactory{ipv4.NewProtocol, ipv6.NewProtocol}, TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol, icmp.NewProtocol4, icmp.NewProtocol6}, HandleLocal: true})}
+	clock := newClock()
+	return &Router{clock: clock, Stack: stack.New(stack.Options{Clock: clock, NetworkProtocols: []stack.NetworkProtocolFactory{ipv4.NewProtocol, ipv6.NewProtocol}, TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol, icmp.NewProtocol4, icmp.NewProtocol6}, HandleLocal: true})}
 }
 func (r *Router) CreateInterface(id tcpip.NICID, addr netip.Addr, prefix, mtu int, defaultRoute bool) (*Interface, error) {
 	if !addr.IsValid() || prefix < 0 || prefix > addr.BitLen() {
@@ -144,7 +148,15 @@ func (r *Router) EnableNAT(downstream netip.Prefix, upstreamAddr netip.Addr) err
 	r.Stack.IPTables().ReplaceTable(stack.NATID, table, isIPv6)
 	return nil
 }
-func (r *Router) Close()                   { r.Stack.Close() }
+func (r *Router) Close() {
+	r.once.Do(func() {
+		r.Stack.Close()
+		if r.clock != nil {
+			r.clock.Close()
+		}
+		r.Stack.Wait()
+	})
+}
 func (t *netTun) Name() (string, error)    { return fmt.Sprintf("router-%d", t.nic), nil }
 func (t *netTun) File() *os.File           { return nil }
 func (t *netTun) Events() <-chan tun.Event { return t.events }
@@ -189,6 +201,13 @@ func (t *netTun) Write(bs [][]byte, o int) (int, error) {
 	return len(bs), nil
 }
 func (t *netTun) WriteNotify() {
+	t.notifyMu.Lock()
+	defer t.notifyMu.Unlock()
+	select {
+	case <-t.done:
+		return
+	default:
+	}
 	for {
 		p := t.ep.Read()
 		if p == nil {
@@ -212,7 +231,17 @@ func (t *netTun) Close() error {
 		t.ep.RemoveNotify(t.notify)
 		t.ep.Close()
 		t.stack.RemoveNIC(t.nic)
-		close(t.events)
+		t.notifyMu.Lock()
+		defer t.notifyMu.Unlock()
+		for {
+			select {
+			case v := <-t.incoming:
+				v.Release()
+			default:
+				close(t.events)
+				return
+			}
+		}
 	})
 	return nil
 }

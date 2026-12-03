@@ -100,3 +100,40 @@ func TestQueueBoundAndClose(t *testing.T) {
 		t.Fatal("read after close")
 	}
 }
+
+type blockedGateway struct{ entered, release chan struct{} }
+
+func (g *blockedGateway) Send([]byte) error { close(g.entered); <-g.release; return nil }
+func (g *blockedGateway) Close()            {}
+func TestSlowGroupDoesNotBlockAnotherAndDetachWaits(t *testing.T) {
+	d := New()
+	defer d.Close()
+	slow := &blockedGateway{entered: make(chan struct{}), release: make(chan struct{})}
+	fast := &fakeGateway{}
+	d.Assign("one", "slow", netip.MustParseAddr("10.1.0.2"))
+	d.Assign("two", "fast", netip.MustParseAddr("10.1.0.3"))
+	d.Attach("slow", 1, slow)
+	d.Attach("fast", 2, fast)
+	sent := make(chan struct{})
+	go func() { d.Forward(udp("10.1.0.2", "8.8.8.8", 1000)); close(sent) }()
+	<-slow.entered
+	other := make(chan struct{})
+	go func() { d.Forward(udp("10.1.0.3", "8.8.8.8", 1001)); close(other) }()
+	select {
+	case <-other:
+	case <-time.After(time.Second):
+		close(slow.release)
+		t.Fatal("slow group blocked independent traffic")
+	}
+	detached := make(chan struct{})
+	go func() { d.Detach("slow"); close(detached) }()
+	select {
+	case <-detached:
+		close(slow.release)
+		t.Fatal("detached while forwarding in flight")
+	case <-time.After(10 * time.Millisecond):
+	}
+	close(slow.release)
+	<-sent
+	<-detached
+}

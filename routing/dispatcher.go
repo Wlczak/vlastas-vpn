@@ -19,6 +19,7 @@ type assignment struct {
 	draining  bool
 }
 type route struct {
+	inflight   *sync.WaitGroup
 	generation uint64
 	gateway    vpn.PacketGateway
 	draining   bool
@@ -32,6 +33,7 @@ type queued struct {
 }
 type Dispatcher struct {
 	flows      map[flowKey]*flow
+	flowCounts map[netip.Addr]int
 	lastExpire time.Time
 	mu         sync.Mutex
 	devices    map[netip.Addr]assignment
@@ -47,7 +49,7 @@ type Dispatcher struct {
 
 func New() *Dispatcher { return NewWithClock(time.Now) }
 func NewWithClock(now func() time.Time) *Dispatcher {
-	d := &Dispatcher{flows: map[flowKey]*flow{}, devices: map[netip.Addr]assignment{}, groups: map[string]route{}, output: make(chan queued, 256), done: make(chan struct{}), events: make(chan tun.Event, 1), now: now}
+	d := &Dispatcher{flows: map[flowKey]*flow{}, flowCounts: map[netip.Addr]int{}, devices: map[netip.Addr]assignment{}, groups: map[string]route{}, output: make(chan queued, 256), done: make(chan struct{}), events: make(chan tun.Event, 1), now: now}
 	d.events <- tun.EventUp
 	return d
 }
@@ -73,15 +75,15 @@ func (d *Dispatcher) Generation() uint64 {
 func (d *Dispatcher) Attach(id string, generation uint64, g vpn.PacketGateway) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.groups[id] = route{generation: generation, gateway: g}
+	d.groups[id] = route{generation: generation, gateway: g, inflight: &sync.WaitGroup{}}
 }
 func (d *Dispatcher) Detach(id string) {
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	g := d.groups[id]
 	delete(d.groups, id)
 	for k, f := range d.flows {
 		if f.group == id {
-			delete(d.flows, k)
+			d.removeFlow(k)
 		}
 	}
 	for ip, a := range d.devices {
@@ -89,33 +91,44 @@ func (d *Dispatcher) Detach(id string) {
 			d.forget(ip)
 		}
 	}
+	d.mu.Unlock()
+	if g.inflight != nil {
+		g.inflight.Wait()
+	}
 }
 func (d *Dispatcher) Forward(b []byte) {
+	g, packet, ok := d.prepare(b)
+	if !ok {
+		return
+	}
+	defer g.inflight.Done()
+	_ = g.gateway.Send(packet)
+}
+func (d *Dispatcher) prepare(b []byte) (route, []byte, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	b, ok := d.fragments.add(b, "out", d.now())
 	if !ok {
-		return
+		return route{}, nil, false
 	}
 	p, ok := parseIP(b)
 	if !ok {
-		return
+		return route{}, nil, false
 	}
 	a, ok := d.devices[p.src]
 	if !ok {
-		return
+		return route{}, nil, false
 	}
 	g, ok := d.groups[a.Group]
-	if !ok {
-		return
-	}
-	if netip.MustParsePrefix("10.1.0.0/24").Contains(p.dst) {
-		return
+	if !ok || netip.MustParsePrefix("10.1.0.0/24").Contains(p.dst) {
+		return route{}, nil, false
 	}
 	if !d.admit(p, a, g) {
-		return
+		return route{}, nil, false
 	}
-	_ = g.gateway.Send(b)
+	normalizeUDP(p)
+	g.inflight.Add(1)
+	return g, b, true
 }
 func (d *Dispatcher) Receive(group string, generation uint64, b []byte) {
 	d.mu.Lock()

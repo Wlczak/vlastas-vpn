@@ -122,3 +122,36 @@ func TestTCPDrainWaitsForBothFINsAndACKs(t *testing.T) {
 		t.Fatal("TCP closure not observed")
 	}
 }
+
+func echo(src, dst string, kind byte, sequence uint16) []byte {
+	b := udp(src, dst, 0)
+	b[9] = 1
+	for i := 20; i < 28; i++ {
+		b[i] = 0
+	}
+	b[20] = kind
+	binary.BigEndian.PutUint16(b[24:26], 42)
+	binary.BigEndian.PutUint16(b[26:28], sequence)
+	binary.BigEndian.PutUint16(b[22:24], checksum(b[20:]))
+	b[10], b[11] = 0, 0
+	binary.BigEndian.PutUint16(b[10:12], checksum(b[:20]))
+	return b
+}
+func TestDrainWaitsForOutstandingEchoSequences(t *testing.T) {
+	d := New()
+	defer d.Close()
+	ip := netip.MustParseAddr("10.1.0.2")
+	d.Assign("d", "g", ip)
+	d.Attach("g", 1, &fakeGateway{})
+	d.Forward(echo(ip.String(), "8.8.8.8", 8, 1))
+	d.Forward(echo(ip.String(), "8.8.8.8", 8, 2))
+	d.BeginGroupDrain("g")
+	d.Receive("g", 1, echo("8.8.8.8", ip.String(), 0, 1))
+	if d.Remaining("g", ip) != 1 {
+		t.Fatal("lost outstanding echo sequence")
+	}
+	d.Receive("g", 1, echo("8.8.8.8", ip.String(), 0, 2))
+	if d.Remaining("g", ip) != 0 {
+		t.Fatal("echo drain did not complete")
+	}
+}

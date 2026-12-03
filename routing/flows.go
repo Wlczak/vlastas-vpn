@@ -40,6 +40,7 @@ func transport(p packet) (flowKey, bool) {
 			return k, false
 		}
 		k.sp = binary.BigEndian.Uint16(b[4:6])
+		k.dp = binary.BigEndian.Uint16(b[6:8])
 		return k, true
 	default:
 		return k, false
@@ -78,7 +79,7 @@ func (d *Dispatcher) expire(now time.Time) {
 			ttl = 5 * time.Second
 		}
 		if now.Sub(f.last) >= ttl {
-			delete(d.flows, k)
+			d.removeFlow(k)
 		}
 	}
 }
@@ -94,13 +95,7 @@ func (d *Dispatcher) admit(p packet, a assignment, g route) bool {
 		if a.draining || g.draining || len(d.flows) >= 65536 {
 			return false
 		}
-		count := 0
-		for key := range d.flows {
-			if key.src == p.src {
-				count++
-			}
-		}
-		if count >= 4096 {
+		if d.flowCounts[p.src] >= 4096 {
 			return false
 		}
 		if p.proto == 6 && p.payload[13]&0x17 != 0x02 {
@@ -114,6 +109,7 @@ func (d *Dispatcher) admit(p packet, a assignment, g route) bool {
 			f.tcp.Init(header.TCP(p.payload), len(p.payload)-int(p.payload[12]>>4)*4)
 		}
 		d.flows[k] = f
+		d.flowCounts[k.src]++
 	} else {
 		if f.group != a.Group || f.generation != g.generation {
 			return false
@@ -124,7 +120,7 @@ func (d *Dispatcher) admit(p packet, a assignment, g route) bool {
 				return false
 			}
 			if result >= tcpconntrack.ResultReset {
-				delete(d.flows, k)
+				d.removeFlow(k)
 			}
 		}
 	}
@@ -153,6 +149,7 @@ func (d *Dispatcher) reply(p packet, group string, generation uint64) bool {
 		}
 		if k.proto == 1 {
 			k.sp = binary.BigEndian.Uint16(b[h+4 : h+6])
+			k.dp = binary.BigEndian.Uint16(b[h+6 : h+8])
 		} else {
 			k.sp = binary.BigEndian.Uint16(b[h : h+2])
 			k.dp = binary.BigEndian.Uint16(b[h+2 : h+4])
@@ -168,7 +165,7 @@ func (d *Dispatcher) reply(p packet, group string, generation uint64) bool {
 		if p.payload[0] != 0 {
 			return false
 		}
-		k = flowKey{src: p.dst, dst: p.src, sp: k.sp, proto: 1}
+		k = flowKey{src: p.dst, dst: p.src, sp: k.sp, dp: k.dp, proto: 1}
 	} else {
 		k = k.reverse()
 	}
@@ -182,11 +179,11 @@ func (d *Dispatcher) reply(p packet, group string, generation uint64) bool {
 			return false
 		}
 		if result >= tcpconntrack.ResultReset {
-			delete(d.flows, k)
+			d.removeFlow(k)
 		}
 	}
 	if p.proto == 1 {
-		delete(d.flows, k)
+		d.removeFlow(k)
 	}
 	f.last = now
 	return true
@@ -224,13 +221,44 @@ func (d *Dispatcher) Remaining(group string, ip netip.Addr) int {
 func (d *Dispatcher) forget(ip netip.Addr) {
 	for k := range d.flows {
 		if k.src == ip {
-			delete(d.flows, k)
+			d.removeFlow(k)
 		}
 	}
 	for k, f := range d.fragments.entries {
 		if k.src == ip || k.dst == ip {
 			d.fragments.size -= f.size
 			delete(d.fragments.entries, k)
+		}
+	}
+}
+
+// Netstack NAT updates UDP checksums incrementally, including a disabled (zero)
+// checksum. Supply a valid checksum before NAT without changing its rules.
+func normalizeUDP(p packet) {
+	if p.proto != 17 || len(p.payload) < 8 || binary.BigEndian.Uint16(p.payload[6:8]) != 0 {
+		return
+	}
+	pseudo := make([]byte, 12+len(p.payload))
+	s := p.src.As4()
+	dst := p.dst.As4()
+	copy(pseudo, s[:])
+	copy(pseudo[4:], dst[:])
+	pseudo[9] = 17
+	binary.BigEndian.PutUint16(pseudo[10:12], uint16(len(p.payload)))
+	copy(pseudo[12:], p.payload)
+	sum := checksum(pseudo)
+	if sum == 0 {
+		sum = 65535
+	}
+	binary.BigEndian.PutUint16(p.payload[6:8], sum)
+}
+
+func (d *Dispatcher) removeFlow(k flowKey) {
+	if _, ok := d.flows[k]; ok {
+		delete(d.flows, k)
+		d.flowCounts[k.src]--
+		if d.flowCounts[k.src] == 0 {
+			delete(d.flowCounts, k.src)
 		}
 	}
 }
