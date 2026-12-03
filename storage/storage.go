@@ -41,18 +41,19 @@ type Device struct {
 	GroupID   string `json:"group_id"`
 }
 type Operation struct {
-	CreatedAt  time.Time `json:"created_at"`
-	FinishedAt time.Time `json:"finished_at,omitzero"`
-	ActorID    string    `json:"actor_id,omitempty"`
-	ID         string    `json:"id"`
-	Kind       string    `json:"kind"`
-	GroupID    string    `json:"group_id,omitempty"`
-	DeviceID   string    `json:"device_id,omitempty"`
-	Phase      string    `json:"phase"`
-	Error      string    `json:"error,omitempty"`
-	Target     string    `json:"target,omitempty"`
-	Deadline   time.Time `json:"deadline,omitzero"`
-	Remaining  int       `json:"remaining_flows"`
+	ResourceName string    `json:"resource_name,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
+	FinishedAt   time.Time `json:"finished_at,omitzero"`
+	ActorID      string    `json:"actor_id,omitempty"`
+	ID           string    `json:"id"`
+	Kind         string    `json:"kind"`
+	GroupID      string    `json:"group_id,omitempty"`
+	DeviceID     string    `json:"device_id,omitempty"`
+	Phase        string    `json:"phase"`
+	Error        string    `json:"error,omitempty"`
+	Target       string    `json:"target,omitempty"`
+	Deadline     time.Time `json:"deadline,omitzero"`
+	Remaining    int       `json:"remaining_flows"`
 }
 type Snapshot struct {
 	Credentials []Credential

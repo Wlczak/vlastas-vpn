@@ -118,7 +118,7 @@ func (r *Recorder) History(now time.Time, user, group string) ([]Series, error) 
 	return r.HistoryFor(now, user, group, "", 30)
 }
 func (r *Recorder) HistoryFor(now time.Time, user, group, device string, days int) ([]Series, error) {
-	query := `SELECT b.bucket,b.user_id,b.group_id,b.device_id,COALESCE(d.name,b.device_id),COALESCE(d.archived_at,0)>0,COALESCE(a.username,b.user_id),COALESCE(g.name,b.group_id),SUM(b.upload),SUM(b.download) FROM usage_buckets b LEFT JOIN resource_history d ON d.kind='device' AND d.id=b.device_id LEFT JOIN resource_history g ON g.kind='group' AND g.id=b.group_id LEFT JOIN accounts a ON a.id=b.user_id WHERE b.bucket>=? AND b.bucket<=?`
+	query := `SELECT b.bucket,b.user_id,b.group_id,b.device_id,COALESCE(d.name,b.device_id),COALESCE(d.archived_at,1)>0,COALESCE(a.username,b.user_id),COALESCE(g.name,b.group_id),SUM(b.upload),SUM(b.download) FROM usage_buckets b LEFT JOIN resource_history d ON d.kind='device' AND d.id=b.device_id LEFT JOIN resource_history g ON g.kind='group' AND g.id=b.group_id LEFT JOIN accounts a ON a.id=b.user_id WHERE b.bucket>=? AND b.bucket<=?`
 	if days < 1 || days > RetentionDays {
 		days = 30
 	}

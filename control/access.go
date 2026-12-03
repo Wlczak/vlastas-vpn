@@ -101,6 +101,9 @@ func (a *Access) Operations() ([]storage.Operation, error) {
 	}
 	out := []storage.Operation{}
 	for _, o := range s.Operations {
+		if !o.FinishedAt.IsZero() && o.FinishedAt.Before(a.m.now().Add(-365*24*time.Hour)) {
+			continue
+		}
 		if u.Role == "admin" || o.ActorID == u.ID || owned[o.GroupID] {
 			out = append(out, o)
 		}

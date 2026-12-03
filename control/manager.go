@@ -149,6 +149,23 @@ func pending(o storage.Operation) bool { return o.Phase != "completed" && o.Phas
 func (m *Manager) commit(s storage.Snapshot) error {
 	for i := range s.Operations {
 		o := &s.Operations[i]
+		if o.ResourceName == "" {
+			if o.DeviceID != "" {
+				for _, d := range s.Devices {
+					if d.ID == o.DeviceID {
+						o.ResourceName = d.Name
+						break
+					}
+				}
+			} else {
+				for _, g := range s.Groups {
+					if g.ID == o.GroupID {
+						o.ResourceName = g.Name
+						break
+					}
+				}
+			}
+		}
 		if o.CreatedAt.IsZero() {
 			o.CreatedAt = m.now()
 		}
