@@ -1,34 +1,42 @@
 # Frontend proposal — review before implementation
 
-Open [the standalone proposal](frontend-proposal.html) in a browser. It works from a local file, requires no installation and makes no network requests. Every account, graph, key and connection shown is sample data. Buttons demonstrate a proposed flow; they do not operate the backend or generate real credentials.
+Open [the standalone proposal](frontend-proposal.html) in a browser. It works from a local file, requires no installation and makes no network requests. Every account, graph, key and connection shown is sample data. Actions demonstrate a proposed flow; they do not operate the backend or generate credentials.
 
-Use the top controls to switch user/admin views, light/dark themes, and interface states. The sidebar links to overview, devices, shared connections, usage, configuration, account management and personal settings. Sign-in/invitation screens are included through the expired-session scenario or `?screen=login` / `?screen=invite`.
+This revision follows the request for a friendly, utilitarian interface with less startup styling. It opens on **Devices**, with ordinary tabs for **Devices** and **Locations**. Administrators also get **Usage**, **Users** and **Settings**. **My account** is available beside the signed-in name.
 
-## Review surfaces
+## Everyday screens
 
-- **User overview:** own-device summary, unassigned device recovery, shared connections and ownership eligibility. Other users' device identities and credential records are absent.
-- **Devices:** desktop table and mobile cards, join/move/unassigned flows, names, revocation and onboarding with browser-local key generation or existing public keys.
-- **Connections:** relay selection, available-key capacity, claim confirmation, ownership tenure, active-user protection, own-device exemption and draining progress.
-- **Admin usage:** 30-day history, per-user/per-connection filters, routed byte totals and current activity. WireGuard transport bytes are distinguished from routed usage.
-- **Admin configuration/accounts:** credential pool, application settings, read-only deployment details, invitations, resets, roles and disabling accounts. Force operations require explicit acknowledgement.
-- **Account/authentication:** invitation-only registration, login/session expiry, password changes, personal tokens and one-time secret handling.
+- **Devices:** a compact table showing name, location, status, VPN address and explicit actions to choose/change a location or edit a device. Unassigned devices have a visible explanation. On narrow screens, rows stack with field labels.
+- **Locations:** a searchable table with status, assigned/online device counts, owner and actions. Filters select owned or claimable locations. Relay details and ownership restrictions sit in expandable rows. Changing-location and startup-failure states expand their explanations automatically.
+- **Device setup:** add a device with a locally generated key or an existing public key. Location selection opens with the selected device or destination already chosen. This prototype does not generate keys or download configurations.
+- **Location management:** create using a free registered key, join, claim, change location, retry or delete. Changes show blocked new traffic and a drain of up to 30 seconds; the old tunnel stops before the next starts. Other users' active devices protect locations from changes; administrators can acknowledge an override.
 
-State previews include an empty account, an exhausted credential pool, draining, failed startup, session expiry, and a connection where only your devices are online. Manage Brazil in the last state to review ordinary location changes/deletion; use the admin view in the normal state to review explicit override protection.
+## Administration and accounts
 
-## Design decisions
+- **Usage:** traffic history, activity totals and per-user/per-location filters on a separate admin screen. WireGuard transport bytes are distinguished from routed usage. Chart and filter values are illustrative.
+- **Settings:** registered Mullvad keys, cleanup timeout, client endpoint and read-only deployment settings.
+- **Users:** accounts, invitations, roles, disabling and password resets.
+- **My account:** password changes and personal API tokens. Invitation and token secrets appear once in the proposed production flow.
+- **Authentication:** sign-in, invitation acceptance and expired-session screens. Open `?screen=login` or `?screen=invite` directly.
 
-A quiet utility interface: system typography, neutral surfaces, a restrained green accent, compact cards, clear ownership/activity labels and subtle hover transitions. Light and dark themes use the same structure. Navigation collapses on mobile; device actions remain visible in stacked cards. Dialogs use native focus handling and Escape dismissal, and motion respects reduced-motion preferences.
+## Visual direction
 
-Read-only summaries stay visible while operations proceed. Changes use the backend's phases rather than showing success immediately after submission. Claims explain that only ownership changes. Cleanup messages preserve the distinction between an expired connection and a still-registered device.
+System fonts, a neutral background, simple borders, small corner radii and ordinary buttons. Green is used for the main action and positive status text. Warnings use text and a restrained warning background. There are no decorative icons, avatars, floating dashboard cards, promotional headings or welcome dashboard. Technical explanations appear beside the relevant action or inside expandable details.
 
-The future production frontend will use Go `html/template`, HTMX navigation/fragments, local CSS and selective Alpine.js for dialog/search state. Assets should be embedded and served locally. Browser-local WireGuard key generation, validated downloads, actual charts, authentication forms and HTML handlers are intentionally not implemented in this proposal. Its small inline script is a self-contained fixture viewer, not a production client.
+The prototype controls are collapsed beneath the page under **Prototype options**. Switch account role, light/dark theme or interface state there. Available states include an empty account, no free keys, a location change, failed startup, an expired session and a location where only your devices are active. Switching to a user view returns admin screens to Devices. Direct links to admin screens also respect the preview role.
 
-The production implementation should use escaped server templates and the existing account-aware control facade, CSRF-protected mutations, adaptive operation polling, disabled pending actions, and accessible keyboard/focus behavior. It must not reuse unsanitized fixture HTML rendering for account-supplied values.
+## Implementation boundary
+
+The future production frontend will use Go `html/template`, HTMX navigation/fragments, local CSS and selective Alpine.js for dialog/search state. Assets should be embedded and served locally. This file remains a self-contained fixture viewer. It does not change the working VPN connection logic or introduce production frontend handlers.
+
+Production should use escaped server templates and the existing account-aware control facade, CSRF-protected mutations, adaptive operation polling, disabled pending actions and keyboard/focus handling. The prototype's fixture HTML rendering must not be used for account-supplied values.
 
 ## Screenshots and verification
 
-- [Desktop overview](frontend-overview.png)
+- [Desktop devices](frontend-overview.png)
+- [Locations](frontend-locations.png)
+- [Location change](frontend-changing-location.png)
 - [Dark admin usage](frontend-admin-dark.png)
-- [Mobile overview](frontend-mobile.png)
+- [Mobile devices](frontend-mobile.png)
 
-The proposal was exercised in a local Chromium browser across all screens. Checks cover navigation, theme/state controls, dialogs, mobile layout, no page overflow, no script errors and no network requests. The production frontend remains subject to design review.
+Checked in Chromium at desktop and mobile widths across user/admin screens and interface states. Checks cover device-specific dialogs, destination selection, search/filter/no-results behavior, role navigation, native dialog dismissal, page overflow, script errors and unintended network requests. Screenshots reflect this revision. Backend integration remains pending design review.
