@@ -15,23 +15,27 @@ import (
 
 type assignment struct {
 	ID, Group string
+	Owner     string
 	epoch     uint64
 	draining  bool
 }
 type route struct {
-	inflight   *sync.WaitGroup
-	generation uint64
-	gateway    vpn.PacketGateway
-	draining   bool
+	device, user, group string
+	inflight            *sync.WaitGroup
+	generation          uint64
+	gateway             vpn.PacketGateway
+	draining            bool
 }
 type queued struct {
-	bytes      []byte
-	group      string
-	generation uint64
-	ip         netip.Addr
-	epoch      uint64
+	device, user string
+	bytes        []byte
+	group        string
+	generation   uint64
+	ip           netip.Addr
+	epoch        uint64
 }
 type Dispatcher struct {
+	usage      map[usageKey]Usage
 	flows      map[flowKey]*flow
 	flowCounts map[netip.Addr]int
 	lastExpire time.Time
@@ -49,16 +53,20 @@ type Dispatcher struct {
 
 func New() *Dispatcher { return NewWithClock(time.Now) }
 func NewWithClock(now func() time.Time) *Dispatcher {
-	d := &Dispatcher{flows: map[flowKey]*flow{}, flowCounts: map[netip.Addr]int{}, devices: map[netip.Addr]assignment{}, groups: map[string]route{}, output: make(chan queued, 256), done: make(chan struct{}), events: make(chan tun.Event, 1), now: now}
+	d := &Dispatcher{usage: map[usageKey]Usage{}, flows: map[flowKey]*flow{}, flowCounts: map[netip.Addr]int{}, devices: map[netip.Addr]assignment{}, groups: map[string]route{}, output: make(chan queued, 256), done: make(chan struct{}), events: make(chan tun.Event, 1), now: now}
 	d.events <- tun.EventUp
 	return d
 }
-func (d *Dispatcher) Assign(id, group string, ip netip.Addr) {
+func (d *Dispatcher) Assign(id, group string, ip netip.Addr, owner ...string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.forget(ip)
 	d.generation++
-	d.devices[ip] = assignment{ID: id, Group: group, epoch: d.generation}
+	uid := ""
+	if len(owner) > 0 {
+		uid = owner[0]
+	}
+	d.devices[ip] = assignment{ID: id, Group: group, epoch: d.generation, Owner: uid}
 }
 func (d *Dispatcher) Revoke(ip netip.Addr) {
 	d.mu.Lock()
@@ -102,7 +110,11 @@ func (d *Dispatcher) Forward(b []byte) {
 		return
 	}
 	defer g.inflight.Done()
-	_ = g.gateway.Send(packet)
+	if err := g.gateway.Send(packet); err == nil {
+		d.mu.Lock()
+		d.recordUsage(g.device, g.user, g.group, uint64(len(packet)), 0)
+		d.mu.Unlock()
+	}
 }
 func (d *Dispatcher) prepare(b []byte) (route, []byte, bool) {
 	d.mu.Lock()
@@ -127,6 +139,7 @@ func (d *Dispatcher) prepare(b []byte) (route, []byte, bool) {
 		return route{}, nil, false
 	}
 	normalizeUDP(p)
+	g.device, g.user, g.group = a.ID, a.Owner, a.Group
 	g.inflight.Add(1)
 	return g, b, true
 }
@@ -155,7 +168,7 @@ func (d *Dispatcher) Receive(group string, generation uint64, b []byte) {
 	select {
 	case <-d.done:
 		return
-	case d.output <- queued{append([]byte(nil), b...), group, generation, p.dst, a.epoch}:
+	case d.output <- queued{device: a.ID, user: a.Owner, bytes: append([]byte(nil), b...), group: group, generation: generation, ip: p.dst, epoch: a.epoch}:
 	default:
 	}
 }
@@ -174,6 +187,9 @@ func (d *Dispatcher) Read(bufs [][]byte, sizes []int, offset int) (int, error) {
 			g, ok := d.groups[p.group]
 			a, exists := d.devices[p.ip]
 			valid := ok && exists && g.generation == p.generation && a.Group == p.group && a.epoch == p.epoch
+			if valid {
+				d.recordUsage(p.device, p.user, p.group, 0, uint64(len(p.bytes)))
+			}
 			d.mu.Unlock()
 			if !valid {
 				continue

@@ -3,6 +3,7 @@ package routing
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"github.com/Wlczak/vlastas-vpn/helpers"
 	"github.com/Wlczak/vlastas-vpn/vpn"
@@ -10,7 +11,10 @@ import (
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
 	"net/netip"
+	"strconv"
+	"strings"
 	"sync"
+	"time"
 )
 
 type Peers interface {
@@ -72,3 +76,50 @@ func (l *Listener) RemovePeer(key string) error {
 	return l.dev.IpcSet(fmt.Sprintf("public_key=%s\nremove=true\n", helpers.Base64tohex(key)))
 }
 func (l *Listener) Close() { l.once.Do(func() { l.dev.Close() }) }
+
+type PeerStats struct {
+	PublicKey                   string
+	LastHandshake               time.Time
+	ReceiveBytes, TransmitBytes uint64
+}
+
+// PeerStats parses only public metadata; private IPC fields are never returned.
+func (l *Listener) PeerStats() ([]PeerStats, error) {
+	raw, err := l.dev.IpcGet()
+	if err != nil {
+		return nil, err
+	}
+	out := []PeerStats{}
+	var p *PeerStats
+	for _, line := range strings.Split(raw, "\n") {
+		key, value, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		if key == "public_key" {
+			b, e := hex.DecodeString(value)
+			if e != nil || len(b) != 32 {
+				p = nil
+				continue
+			}
+			out = append(out, PeerStats{PublicKey: base64.StdEncoding.EncodeToString(b)})
+			p = &out[len(out)-1]
+			continue
+		}
+		if p == nil {
+			continue
+		}
+		switch key {
+		case "last_handshake_time_sec":
+			sec, _ := strconv.ParseInt(value, 10, 64)
+			if sec > 0 {
+				p.LastHandshake = time.Unix(sec, 0)
+			}
+		case "rx_bytes":
+			p.ReceiveBytes, _ = strconv.ParseUint(value, 10, 64)
+		case "tx_bytes":
+			p.TransmitBytes, _ = strconv.ParseUint(value, 10, 64)
+		}
+	}
+	return out, nil
+}

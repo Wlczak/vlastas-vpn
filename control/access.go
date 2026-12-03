@@ -312,7 +312,7 @@ func (m *Manager) SyncAccounts() error {
 				return bad(503, "peer restoration failed")
 			}
 			if d.GroupID != "" {
-				m.dispatcher.Assign(d.ID, d.GroupID, ip)
+				m.dispatcher.Assign(d.ID, d.GroupID, ip, d.OwnerID)
 			}
 			delete(m.blocked, d.ID)
 		}

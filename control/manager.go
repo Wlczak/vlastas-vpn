@@ -49,20 +49,22 @@ type runtime struct {
 	phase, applied, err string
 }
 type Manager struct {
-	policyMu   sync.Mutex
-	accounts   *auth.Service
-	blocked    map[string]bool
-	activity   map[string]time.Time
-	mu         sync.Mutex
-	repo       Repository
-	s          storage.Snapshot
-	catalog    Catalog
-	dispatcher *routing.Dispatcher
-	peers      routing.Peers
-	factory    Factory
-	running    map[string]*runtime
-	now        func() time.Time
-	closing    bool
+	previousRx        map[string]uint64
+	previousHandshake map[string]time.Time
+	policyMu          sync.Mutex
+	accounts          *auth.Service
+	blocked           map[string]bool
+	activity          map[string]time.Time
+	mu                sync.Mutex
+	repo              Repository
+	s                 storage.Snapshot
+	catalog           Catalog
+	dispatcher        *routing.Dispatcher
+	peers             routing.Peers
+	factory           Factory
+	running           map[string]*runtime
+	now               func() time.Time
+	closing           bool
 }
 
 func id() string {
@@ -92,7 +94,7 @@ func New(repo Repository, catalog Catalog, d *routing.Dispatcher, peers routing.
 	if factory == nil {
 		factory = vpn.StartGroup
 	}
-	m := &Manager{blocked: map[string]bool{}, activity: map[string]time.Time{}, repo: repo, s: s, catalog: catalog, dispatcher: d, peers: peers, factory: factory, running: map[string]*runtime{}, now: time.Now}
+	m := &Manager{previousRx: map[string]uint64{}, previousHandshake: map[string]time.Time{}, blocked: map[string]bool{}, activity: map[string]time.Time{}, repo: repo, s: s, catalog: catalog, dispatcher: d, peers: peers, factory: factory, running: map[string]*runtime{}, now: time.Now}
 	if len(identities) > 0 {
 		m.accounts = identities[0]
 		admin, err := m.accounts.FirstAdmin()
@@ -129,7 +131,7 @@ func New(repo Repository, catalog Catalog, d *routing.Dispatcher, peers routing.
 			return nil, fmt.Errorf("restore client peer: %w", err)
 		}
 		if dev.GroupID != "" {
-			d.Assign(dev.ID, dev.GroupID, netip.MustParseAddr(dev.Address))
+			d.Assign(dev.ID, dev.GroupID, netip.MustParseAddr(dev.Address), dev.OwnerID)
 		}
 	}
 	return m, nil
@@ -471,7 +473,7 @@ func (m *Manager) addDevice(key, gid, address string, owner ...string) (storage.
 		return storage.Device{}, err
 	}
 	if gid != "" {
-		m.dispatcher.Assign(d.ID, gid, ip)
+		m.dispatcher.Assign(d.ID, gid, ip, d.OwnerID)
 	}
 	return d, nil
 }
@@ -591,7 +593,7 @@ func (m *Manager) advance(i int) {
 			s.Operations[i].Phase = "completed"
 			if m.commit(s) == nil {
 				if o.Target != "" {
-					m.dispatcher.Assign(d.ID, o.Target, ip)
+					m.dispatcher.Assign(d.ID, o.Target, ip, d.OwnerID)
 				} else {
 					m.dispatcher.Revoke(ip)
 				}
