@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"time"
 
+	"encoding/json"
+	"github.com/Wlczak/vlastas-vpn/auth"
 	"github.com/Wlczak/vlastas-vpn/control"
 	"github.com/Wlczak/vlastas-vpn/routing"
 	"github.com/Wlczak/vlastas-vpn/state"
@@ -22,6 +24,15 @@ import (
 )
 
 func main() {
+	if len(os.Args) > 1 {
+		if os.Args[1] != "bootstrap-admin" || len(os.Args) != 2 {
+			log.Fatal("usage: vlastas-vpn [bootstrap-admin]")
+		}
+		if err := bootstrap(); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	if err := run(ctx); err != nil {
@@ -157,4 +168,20 @@ drain:
 	}
 	<-catalogDone
 	return result
+}
+
+func bootstrap() (result error) {
+	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	db, err := storage.Open(env("VVPN_DB_PATH", filepath.Join("data", "state.db")))
+	if err != nil {
+		return err
+	}
+	defer func() { result = errors.Join(result, db.Close()) }()
+	invite, err := auth.New(db.Database()).Bootstrap()
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(os.Stdout).Encode(invite)
 }
