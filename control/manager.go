@@ -641,3 +641,10 @@ func (m *Manager) Close() {
 		}
 	}
 }
+
+func (m *Manager) ServerInfo() map[string]any {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	pub, _ := routing.PublicKey(m.s.Settings["down_private_key"])
+	return map[string]any{"public_key": pub, "listen_port": m.s.Settings["listen_port"], "client_network": "10.1.0.0/24", "mtu": 1420}
+}

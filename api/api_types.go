@@ -1,15 +1,4 @@
 package api
 
-import "github.com/Wlczak/vlastas-vpn/state"
-
-type ErrorResponse struct {
-	Msg string
-}
-
-type SetLocationRequest struct {
-	LocationHostname string
-}
-
-type GetLocationResponse struct {
-	Location state.MullvadServerLocation
-}
+// API request/response definitions are local to handlers; durable resource types
+// live in storage and runtime group status is owned by control.
