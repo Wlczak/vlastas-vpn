@@ -24,6 +24,9 @@ type Error struct {
 func (e *Error) Error() string   { return e.Message }
 func fail(c int, s string) error { return &Error{c, s} }
 
+// ErrExpired identifies a stored token whose lifetime or idle timeout has elapsed.
+var ErrExpired = &Error{401, "authentication expired"}
+
 type Account struct {
 	ID       string `json:"id"`
 	Username string `json:"username"`
@@ -328,8 +331,11 @@ func (s *Service) Authenticate(raw, kind string) (Principal, error) {
 	if err != nil {
 		return Principal{}, err
 	}
-	if storedKind != kind || s.now().Unix() >= expires || s.now().Unix() >= idle {
-		return Principal{}, fail(401, "authentication expired")
+	if storedKind != kind {
+		return Principal{}, fail(401, "authentication required")
+	}
+	if s.now().Unix() >= expires || s.now().Unix() >= idle {
+		return Principal{}, ErrExpired
 	}
 	a, err := s.Account(uid)
 	if err != nil {

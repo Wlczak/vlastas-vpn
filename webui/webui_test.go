@@ -297,7 +297,7 @@ func TestPendingLocationIsVisibleButNotAnAssignmentDestination(t *testing.T) {
 	}
 }
 
-func TestSecureBrowserCookieAndExpiredFragment(t *testing.T) {
+func TestSecureBrowserCookieAndUnauthenticatedFragment(t *testing.T) {
 	f := newFixture(t)
 	r := gin.New()
 	Setup(r, f.manager, f.accounts)
@@ -313,7 +313,68 @@ func TestSecureBrowserCookieAndExpiredFragment(t *testing.T) {
 	req.Header.Set("HX-Request", "true")
 	w = httptest.NewRecorder()
 	r.ServeHTTP(w, req)
-	if w.Code != 401 || w.Header().Get("HX-Redirect") == "" {
-		t.Fatal("expired fragment did not redirect to sign-in")
+	if w.Code != 401 || w.Header().Get("HX-Redirect") != "/login" {
+		t.Fatal("unauthenticated fragment did not redirect to normal sign-in")
+	}
+}
+
+func TestLoginRedirectOnlyReportsActualExpiration(t *testing.T) {
+	f := newFixture(t)
+	session := func() (auth.Token, auth.Principal) {
+		t.Helper()
+		token, p, err := f.accounts.Login("alice", testPassword)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token, p
+	}
+	idle, idlePrincipal := session()
+	lifetime, lifetimePrincipal := session()
+	revoked, revokedPrincipal := session()
+	if _, err := f.db.Database().Exec("UPDATE auth_tokens SET idle_until=0 WHERE id=?", idlePrincipal.TokenID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Database().Exec("UPDATE auth_tokens SET expires=0 WHERE id=?", lifetimePrincipal.TokenID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.accounts.Logout(revokedPrincipal); err != nil {
+		t.Fatal(err)
+	}
+	apiToken, err := f.accounts.IssueToken(f.user.ID, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, raw, redirect string
+	}{
+		{"missing", "", "/login"},
+		{"empty", "", "/login"},
+		{"malformed", "bad-cookie", "/login"},
+		{"unknown", strings.Repeat("x", 43), "/login"},
+		{"revoked", revoked.Token, "/login"},
+		{"wrong kind", apiToken.Token, "/login"},
+		{"idle timeout", idle.Token, "/login?expired=1"},
+		{"lifetime timeout", lifetime.Token, "/login?expired=1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, fragment := range []bool{false, true} {
+				path, status, header := "/", http.StatusSeeOther, "Location"
+				if fragment {
+					path, status, header = "/ui/board", http.StatusUnauthorized, "HX-Redirect"
+				}
+				req := httptest.NewRequest("GET", "http://vpn.test"+path, nil)
+				if tc.name != "missing" {
+					req.AddCookie(&http.Cookie{Name: "vvpn_session", Value: tc.raw})
+				}
+				if fragment {
+					req.Header.Set("HX-Request", "true")
+				}
+				w := httptest.NewRecorder()
+				f.router.ServeHTTP(w, req)
+				if w.Code != status || w.Header().Get(header) != tc.redirect {
+					t.Fatalf("fragment=%v: got status %d, redirect %q; want %d, %q", fragment, w.Code, w.Header().Get(header), status, tc.redirect)
+				}
+			}
+		})
 	}
 }

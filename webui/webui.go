@@ -195,11 +195,15 @@ func (h *Handler) session(c *gin.Context) {
 	raw, _ := c.Cookie(h.cookieName())
 	p, err := h.accounts.Authenticate(raw, "session")
 	if err != nil {
+		loginPath := "/login"
+		if errors.Is(err, auth.ErrExpired) {
+			loginPath += "?expired=1"
+		}
 		if c.GetHeader("HX-Request") == "true" {
-			c.Header("HX-Redirect", "/login?expired=1")
+			c.Header("HX-Redirect", loginPath)
 			c.Status(401)
 		} else {
-			c.Redirect(http.StatusSeeOther, "/login?expired=1")
+			c.Redirect(http.StatusSeeOther, loginPath)
 		}
 		c.Abort()
 		return
