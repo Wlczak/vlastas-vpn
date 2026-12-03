@@ -293,7 +293,13 @@ func (m *Manager) AdoptLegacy(admin string) error {
 	defer m.mu.Unlock()
 	s := clone(m.s)
 	adopt(&s, admin, m.now())
-	return m.commit(s)
+	if err = m.commit(s); err != nil {
+		return err
+	}
+	for _, d := range s.Devices {
+		m.dispatcher.SetOwner(netip.MustParseAddr(d.Address), d.OwnerID)
+	}
+	return nil
 }
 
 // SyncAccounts closes the routing path before removing disabled client peers.

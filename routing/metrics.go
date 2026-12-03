@@ -1,6 +1,9 @@
 package routing
 
-import "time"
+import (
+	"net/netip"
+	"time"
+)
 
 // Usage is routed IPv4 bytes, excluding WireGuard overhead. The account and
 // connection are captured when routing, not inferred at a later sampling time.
@@ -37,4 +40,15 @@ func (d *Dispatcher) TakeUsage() []Usage {
 	}
 	d.usage = map[usageKey]Usage{}
 	return out
+}
+
+// SetOwner updates attribution during legacy adoption without resetting the
+// device's live flows, assignment epoch, key, or queued packets.
+func (d *Dispatcher) SetOwner(ip netip.Addr, owner string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if a, ok := d.devices[ip]; ok {
+		a.Owner = owner
+		d.devices[ip] = a
+	}
 }

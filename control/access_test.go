@@ -5,6 +5,7 @@ import (
 	"github.com/Wlczak/vlastas-vpn/routing"
 	"github.com/Wlczak/vlastas-vpn/storage"
 	"github.com/Wlczak/vlastas-vpn/vpn"
+	"net/netip"
 	"testing"
 )
 
@@ -99,5 +100,41 @@ func TestAccessUsesLiveRolesAndOwnDevices(t *testing.T) {
 	}
 	if !m.blocked[device.ID] {
 		t.Fatal("disabled device not blocked")
+	}
+}
+
+func TestLegacyAdoptionKeepsLiveFlowsAndUpdatesAttribution(t *testing.T) {
+	m, _, admin, _, _ := secured(t)
+	c, err := m.createCredential("legacy", key(1), "10.64.0.2", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, _, err := m.createGroup("legacy", c.ID, "br")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Tick()
+	d, err := m.addDevice(key(3), g.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	packet := datagram(d.Address, 1234)
+	m.dispatcher.Forward(packet)
+	_ = m.dispatcher.TakeUsage()
+	before := m.running[g.ID].gateway
+	if err = m.AdoptLegacy(admin.ID); err != nil {
+		t.Fatal(err)
+	}
+	if m.running[g.ID].gateway != before || m.dispatcher.Remaining(g.ID, netip.MustParseAddr(d.Address)) != 1 {
+		t.Fatal("adoption interrupted live routing")
+	}
+	m.dispatcher.Forward(packet)
+	samples := m.dispatcher.TakeUsage()
+	if len(samples) != 1 || samples[0].UserID != admin.ID {
+		t.Fatal("legacy traffic not attributed to adopted owner")
+	}
+	s := m.snapshot()
+	if s.Devices[0].OwnerID != admin.ID || s.Devices[0].PublicKey != d.PublicKey || s.Devices[0].Address != d.Address {
+		t.Fatal("adoption changed device configuration")
 	}
 }
