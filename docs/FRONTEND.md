@@ -6,8 +6,8 @@ This revision follows the request for a friendly, utilitarian interface with les
 
 ## Everyday screens
 
-- **Devices:** a compact table showing name, location, status, VPN address and explicit actions to choose/change a location or edit a device. Unassigned devices have a visible explanation. On narrow screens, rows stack with field labels.
-- **Locations:** a searchable table with status, assigned/online device counts, owner and actions. Filters select owned or claimable locations. Relay details and ownership restrictions sit in expandable rows. Changing-location and startup-failure states expand their explanations automatically.
+- **Devices:** the count and Add device action sit together immediately above the table. Device names open editing; location names open location selection. Unassigned devices offer Choose location directly in the row. Status includes recent activity where available. On narrow screens, rows stack with field labels.
+- **Locations:** a searchable table with status, assigned/online device counts and ownership. Owned location names open management, claim actions sit beside the owner, and device assignment remains an explicit button. Filters select owned or claimable locations. Relay details and ownership restrictions sit in expandable rows. Changing-location and startup-failure states expand their explanations automatically.
 - **Device setup:** add a device with a locally generated key or an existing public key. Location selection opens with the selected device or destination already chosen. This prototype does not generate keys or download configurations.
 - **Location management:** create using a free registered key, join, claim, change location, retry or delete. Changes show blocked new traffic and a drain of up to 30 seconds; the old tunnel stops before the next starts. Other users' active devices protect locations from changes; administrators can acknowledge an override.
 
@@ -23,9 +23,9 @@ This revision follows the request for a friendly, utilitarian interface with les
 
 A traditional application page with a white background, familiar Arial/Helvetica typography, blue navigation links and modest bordered tabs for the selected page. Buttons are neutral gray; the main action has a stronger border and weight. Tables have shaded column headings, consistent spacing and visible row separators. Forms retain deliberate sizing, alignment and keyboard focus outlines. Green is reserved for positive status text; warnings and errors remain distinct.
 
-The page stays styled and readable without decorative branding, oversized headings, floating dashboard cards, animations or a retro theme. Statistics use plain summary figures and simple line charts. Technical explanations appear beside the relevant action or inside expandable details. Mobile rows retain their field labels and usable controls.
+The page stays styled and readable without decorative branding, oversized headings, floating dashboard cards, animations or a retro theme. A single compact header holds navigation and account controls. The working area starts at the left margin, headings put their action alongside the title, and the product footer is removed. Repeated page introductions and general notices are omitted; issues and actions appear within the affected row. Device names and locations use ordinary text links rather than a separate column of identical buttons. Statistics use plain summary figures and simple line charts. Technical explanations appear beside the relevant action or inside expandable details. Mobile rows retain their field labels and usable controls.
 
-The prototype controls are collapsed beneath the page under **Prototype options**. Switch account role, light/dark theme or interface state there. Available states include an empty account, no free keys, a location change, failed startup, an expired session and a location where only your devices are active. Switching to a user view returns admin screens to Devices. Direct links to admin screens also respect the preview role.
+The prototype controls are collapsed beneath the page under **Design preview · sample data**. Switch account role, light/dark theme or interface state there. Available states include an empty account, no free keys, a location change, failed startup, an expired session and a location where only your devices are active. Switching to a user view returns admin screens to Devices. Direct links to admin screens also respect the preview role.
 
 ## Archival requirements
 
