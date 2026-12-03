@@ -23,7 +23,11 @@ func TestPersistenceAndAtomicConstraints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer func() {
+		if err := s.Close(); err != nil {
+			t.Errorf("close database: %v", err)
+		}
+	}()
 	got, err := s.Load()
 	if err != nil || got.Credentials[0].PrivateKey != "secret" {
 		t.Fatalf("restore: %+v %v", got, err)

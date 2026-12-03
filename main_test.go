@@ -22,7 +22,11 @@ func TestListenerIdentitySurvivesRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	defer func() {
+		if err := s.Close(); err != nil {
+			t.Errorf("close database: %v", err)
+		}
+	}()
 	again, err := initialize(s, "", 51821)
 	if err != nil || again != key {
 		t.Fatal("identity changed")

@@ -64,7 +64,7 @@ func initialize(db *storage.Store, key string, port uint16) (string, error) {
 	}
 	return key, nil
 }
-func run(ctx context.Context) error {
+func run(ctx context.Context) (runErr error) {
 	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -76,13 +76,17 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer db.Close()
+	defer func() {
+		if err := db.Close(); err != nil {
+			runErr = errors.Join(runErr, fmt.Errorf("close database: %w", err))
+		}
+	}()
 	key, err := initialize(db, os.Getenv("DOWN_PRIVATE_KEY"), uint16(port))
 	if err != nil {
 		return err
 	}
 	d := routing.New()
-	defer d.Close()
+	defer func() { _ = d.Close() }()
 	listener, err := routing.Listen(d, key, uint16(port))
 	if err != nil {
 		return fmt.Errorf("start shared WireGuard listener: %w", err)

@@ -47,9 +47,13 @@ func TestManagementAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("close database: %v", err)
+		}
+	}()
 	d := routing.New()
-	defer d.Close()
+	defer func() { _ = d.Close() }()
 	m, err := control.New(db, testCatalog{}, d, testPeers{}, func(vpn.VpnConfig, func([]byte)) (vpn.PacketGateway, error) { return testGateway{}, nil })
 	if err != nil {
 		t.Fatal(err)
@@ -117,9 +121,13 @@ func TestOpenAPICoversEveryRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Errorf("close database: %v", err)
+		}
+	}()
 	d := routing.New()
-	defer d.Close()
+	defer func() { _ = d.Close() }()
 	m, err := control.New(db, testCatalog{}, d, testPeers{}, func(vpn.VpnConfig, func([]byte)) (vpn.PacketGateway, error) { return testGateway{}, nil })
 	if err != nil {
 		t.Fatal(err)

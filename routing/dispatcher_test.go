@@ -39,7 +39,7 @@ func udp(src, dst string, port uint16) []byte {
 }
 func TestGroupIsolation(t *testing.T) {
 	d := New()
-	defer d.Close()
+	defer func() { _ = d.Close() }()
 	a, b := &fakeGateway{}, &fakeGateway{}
 	d.Assign("one", "br", netip.MustParseAddr("10.1.0.2"))
 	d.Assign("two", "au", netip.MustParseAddr("10.1.0.3"))
@@ -107,7 +107,7 @@ func (g *blockedGateway) Send([]byte) error { close(g.entered); <-g.release; ret
 func (g *blockedGateway) Close()            {}
 func TestSlowGroupDoesNotBlockAnotherAndDetachWaits(t *testing.T) {
 	d := New()
-	defer d.Close()
+	defer func() { _ = d.Close() }()
 	slow := &blockedGateway{entered: make(chan struct{}), release: make(chan struct{})}
 	fast := &fakeGateway{}
 	d.Assign("one", "slow", netip.MustParseAddr("10.1.0.2"))

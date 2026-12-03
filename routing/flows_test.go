@@ -53,7 +53,7 @@ func TestDrainExistingUDPAndDeadlineClock(t *testing.T) {
 }
 func TestMoveRejectsQueuedAndLateReplies(t *testing.T) {
 	d := New()
-	defer d.Close()
+	defer func() { _ = d.Close() }()
 	ip := netip.MustParseAddr("10.1.0.2")
 	d.Assign("d", "old", ip)
 	d.Attach("old", 1, &fakeGateway{})
@@ -98,7 +98,7 @@ func tcp(src, dst string, sp, dp uint16, seq, ack uint32, flags byte) []byte {
 }
 func TestTCPDrainWaitsForBothFINsAndACKs(t *testing.T) {
 	d := New()
-	defer d.Close()
+	defer func() { _ = d.Close() }()
 	ip := netip.MustParseAddr("10.1.0.2")
 	d.Assign("d", "g", ip)
 	d.Attach("g", 1, &fakeGateway{})
@@ -139,7 +139,7 @@ func echo(src, dst string, kind byte, sequence uint16) []byte {
 }
 func TestDrainWaitsForOutstandingEchoSequences(t *testing.T) {
 	d := New()
-	defer d.Close()
+	defer func() { _ = d.Close() }()
 	ip := netip.MustParseAddr("10.1.0.2")
 	d.Assign("d", "g", ip)
 	d.Attach("g", 1, &fakeGateway{})

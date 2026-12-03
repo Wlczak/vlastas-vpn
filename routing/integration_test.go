@@ -92,7 +92,7 @@ func roundTrip(t *testing.T, d *Dispatcher, g *natGateway, group string, generat
 }
 func TestSharedDispatcherThroughIndependentNATStacks(t *testing.T) {
 	d := New()
-	defer d.Close()
+	defer func() { _ = d.Close() }()
 	br, au := newNAT(t, "10.64.0.2"), newNAT(t, "10.64.0.3")
 	d.Assign("one", "br", netip.MustParseAddr("10.1.0.2"))
 	d.Assign("two", "au", netip.MustParseAddr("10.1.0.3"))

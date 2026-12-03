@@ -179,7 +179,7 @@ func TestRestoreUsesRequestedLocationAndInterruptsOldOperation(t *testing.T) {
 	}
 	m.Close()
 	d := routing.New()
-	defer d.Close()
+	defer func() { _ = d.Close() }()
 	events := []string{}
 	restored, err := New(r, catalog{}, d, peers{}, func(c vpn.VpnConfig, _ func([]byte)) (vpn.PacketGateway, error) {
 		return &gateway{name: c.UpEndpoint, events: &events}, nil
