@@ -46,7 +46,6 @@ func (m *Manager) sampleActivity() error {
 	for _, p := range stats {
 		byKey[p.PublicKey] = p
 	}
-	before := clone(m.s)
 	for _, d := range m.s.Devices {
 		p, exists := byKey[d.PublicKey]
 		if !exists || m.blocked[d.ID] {
@@ -60,7 +59,6 @@ func (m *Manager) sampleActivity() error {
 		m.previousHandshake[d.ID] = p.LastHandshake
 	}
 	if err = m.commit(clone(m.s)); err != nil {
-		m.s = before
 		return err
 	}
 	return nil

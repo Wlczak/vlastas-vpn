@@ -1,6 +1,7 @@
 package control
 
 import (
+	"github.com/Wlczak/vlastas-vpn/storage"
 	"testing"
 	"time"
 )
@@ -124,5 +125,50 @@ func TestOwnDevicesDoNotBlockAndCleanupPreservesDevices(t *testing.T) {
 	after, _ := root.Pool()
 	if after["available"] != 1 {
 		t.Fatal("credential not released")
+	}
+}
+
+func TestConcurrentCredentialAllocationAndClaims(t *testing.T) {
+	m, _, admin, alice, bob := secured(t)
+	now := time.Now()
+	m.now = func() time.Time { return now }
+	root := m.For(admin.ID)
+	if _, err := root.CreateCredential("key", key(1), "10.64.0.2", 0); err != nil {
+		t.Fatal(err)
+	}
+	type result struct {
+		g   storage.Group
+		err error
+	}
+	out := make(chan result, 2)
+	for _, u := range []string{alice.ID, bob.ID} {
+		go func(user string) { g, _, err := m.For(user).CreateGroup("shared", "", "br"); out <- result{g, err} }(u)
+	}
+	one, two := <-out, <-out
+	if (one.err == nil) == (two.err == nil) {
+		t.Fatal("credential reserved more than once")
+	}
+	g := one.g
+	if one.err != nil {
+		g = two.g
+	}
+	m.Tick()
+	for i, u := range []string{admin.ID, alice.ID, bob.ID} {
+		if _, err := m.For(u).AddDevice(key(byte(i+3)), g.ID, "", "member"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now = now.Add(4 * time.Minute)
+	candidates := []string{admin.ID, alice.ID, bob.ID}
+	claims := make(chan error, 2)
+	for _, u := range candidates {
+		if u == g.OwnerID {
+			continue
+		}
+		go func(user string) { _, err := m.For(user).Claim(g.ID, false); claims <- err }(u)
+	}
+	a, b := <-claims, <-claims
+	if (a == nil) == (b == nil) {
+		t.Fatal("multiple simultaneous owners won claim")
 	}
 }

@@ -1,5 +1,5 @@
-// Package api exposes the local management API. Authentication/ACLs are a later
-// stage; the application binds this API to loopback by default.
+// Package api exposes authenticated management endpoints. Browser mutations
+// require CSRF protection; personal bearer tokens use the same service policies.
 package api
 
 import (

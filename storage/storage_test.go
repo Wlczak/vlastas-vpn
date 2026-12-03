@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"database/sql"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -83,5 +84,37 @@ func TestUnassignedDeviceAndIndependentTables(t *testing.T) {
 	got, err := s.Load()
 	if err != nil || got.Devices[0].GroupID != "" || got.Devices[0].OwnerID != "u" {
 		t.Fatal("unassigned ownership did not persist")
+	}
+}
+
+func TestVersionOneMigrationPreservesConfiguration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`CREATE TABLE credentials(id TEXT PRIMARY KEY,secret TEXT NOT NULL,payload TEXT NOT NULL); CREATE TABLE groups_config(id TEXT PRIMARY KEY,credential_id TEXT NOT NULL UNIQUE REFERENCES credentials(id),payload TEXT NOT NULL); CREATE TABLE devices(id TEXT PRIMARY KEY,public_key TEXT NOT NULL UNIQUE,address TEXT NOT NULL UNIQUE,group_id TEXT NOT NULL REFERENCES groups_config(id),payload TEXT NOT NULL); PRAGMA user_version=1; INSERT INTO credentials VALUES('c','private','{"id":"c","name":"key"}'); INSERT INTO groups_config VALUES('g','c','{"id":"g","credential_id":"c","location":"br","enabled":true}'); INSERT INTO devices VALUES('d','public','10.1.0.2','g','{"id":"d","public_key":"public","address":"10.1.0.2","group_id":"g"}');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	v, err := s.Load()
+	if err != nil || v.Credentials[0].PrivateKey != "private" || v.Devices[0].Address != "10.1.0.2" {
+		t.Fatal("migration lost config")
+	}
+	v.Devices[0].GroupID = ""
+	if err = s.Save(v); err != nil {
+		t.Fatal("migration did not permit unassigned devices", err)
+	}
+	var version int
+	if err = s.Database().QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 2 {
+		t.Fatal("schema version")
 	}
 }

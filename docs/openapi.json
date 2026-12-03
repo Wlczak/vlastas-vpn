@@ -2,8 +2,8 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Vlasta's VPN management API",
-    "version": "1.0.0",
-    "description": "Trusted local management API. IPv4 only. No user authentication yet. Location changes drain for up to 30 seconds; upstream startup is local setup, not proof of connectivity."
+    "version": "2.0.0",
+    "description": "Authenticated management API with invitations, admin/user roles, shared claimable connections and 30-day operational usage. Session-cookie mutations require CSRF headers. See docs/ACCOUNTS.md for bootstrap and ownership rules."
   },
   "servers": [
     {
@@ -57,6 +57,26 @@
           },
           "503": {
             "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or resource permission denied",
             "content": {
               "application/json": {
                 "schema": {
@@ -121,6 +141,26 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -181,8 +221,29 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
-        }
+        },
+        "x-required-role": "admin"
       },
       "post": {
         "summary": "Create Credential",
@@ -236,6 +297,26 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -247,7 +328,19 @@
               }
             }
           }
-        }
+        },
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Required with browser session cookies; obtain from login or /auth/me. Not required with a personal bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       }
     },
     "/credentials/{id}": {
@@ -303,6 +396,26 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -314,7 +427,8 @@
               "type": "string"
             }
           }
-        ]
+        ],
+        "x-required-role": "admin"
       },
       "delete": {
         "summary": "Delete Credential",
@@ -361,6 +475,26 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -371,8 +505,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Required with browser session cookies; obtain from login or /auth/me. Not required with a personal bearer token.",
+            "schema": {
+              "type": "string"
+            }
           }
-        ]
+        ],
+        "x-required-role": "admin"
       }
     },
     "/devices": {
@@ -424,6 +568,26 @@
           },
           "503": {
             "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or resource permission denied",
             "content": {
               "application/json": {
                 "schema": {
@@ -486,6 +650,26 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -497,7 +681,18 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Required with browser session cookies; obtain from login or /auth/me. Not required with a personal bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       }
     },
     "/devices/{id}": {
@@ -546,6 +741,26 @@
           },
           "503": {
             "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or resource permission denied",
             "content": {
               "application/json": {
                 "schema": {
@@ -611,6 +826,26 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -621,20 +856,43 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Required with browser session cookies; obtain from login or /auth/me. Not required with a personal bearer token.",
+            "schema": {
+              "type": "string"
+            }
           }
         ]
       },
       "patch": {
         "summary": "PATCH /devices/{id}",
         "responses": {
-          "200": {
-            "description": "Success"
-          },
           "401": {
-            "description": "Authentication required"
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "403": {
-            "description": "Permission denied"
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Success"
           }
         },
         "parameters": [
@@ -642,6 +900,15 @@
             "name": "id",
             "in": "path",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Required with browser session cookies; obtain from login or /auth/me. Not required with a personal bearer token.",
             "schema": {
               "type": "string"
             }
@@ -698,6 +965,26 @@
           },
           "503": {
             "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or resource permission denied",
             "content": {
               "application/json": {
                 "schema": {
@@ -768,6 +1055,26 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -779,7 +1086,18 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Required with browser session cookies; obtain from login or /auth/me. Not required with a personal bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       }
     },
     "/groups/{id}": {
@@ -828,6 +1146,26 @@
           },
           "503": {
             "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or resource permission denied",
             "content": {
               "application/json": {
                 "schema": {
@@ -908,6 +1246,26 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -917,6 +1275,25 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Required with browser session cookies; obtain from login or /auth/me. Not required with a personal bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "force",
+            "in": "query",
+            "required": false,
+            "description": "Administrator-only explicit override. Draining and stop-before-start still apply.",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           }
         ]
@@ -983,6 +1360,26 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -992,6 +1389,25 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Required with browser session cookies; obtain from login or /auth/me. Not required with a personal bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "force",
+            "in": "query",
+            "required": false,
+            "description": "Administrator-only explicit override. Draining and stop-before-start still apply.",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           }
         ],
@@ -1068,6 +1484,26 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -1077,6 +1513,25 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Required with browser session cookies; obtain from login or /auth/me. Not required with a personal bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "force",
+            "in": "query",
+            "required": false,
+            "description": "Administrator-only explicit override. Draining and stop-before-start still apply.",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           }
         ]
@@ -1143,6 +1598,26 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -1152,6 +1627,25 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Required with browser session cookies; obtain from login or /auth/me. Not required with a personal bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "force",
+            "in": "query",
+            "required": false,
+            "description": "Administrator-only explicit override. Draining and stop-before-start still apply.",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           }
         ]
@@ -1218,6 +1712,26 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -1225,6 +1739,15 @@
             "name": "id",
             "in": "path",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Required with browser session cookies; obtain from login or /auth/me. Not required with a personal bearer token.",
             "schema": {
               "type": "string"
             }
@@ -1298,6 +1821,26 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -1348,6 +1891,26 @@
           },
           "503": {
             "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or resource permission denied",
             "content": {
               "application/json": {
                 "schema": {
@@ -1425,6 +1988,26 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "deprecated": true
@@ -1476,6 +2059,26 @@
           },
           "503": {
             "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or resource permission denied",
             "content": {
               "application/json": {
                 "schema": {
@@ -1560,6 +2163,26 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "requestBody": {
@@ -1572,7 +2195,18 @@
             }
           }
         },
-        "deprecated": true
+        "deprecated": true,
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Required with browser session cookies; obtain from login or /auth/me. Not required with a personal bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       }
     },
     "/credential-pool": {
@@ -1583,10 +2217,24 @@
             "description": "Success"
           },
           "401": {
-            "description": "Authentication required"
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "403": {
-            "description": "Permission denied"
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -1603,26 +2251,52 @@
           },
           "403": {
             "description": "Permission denied"
+          },
+          "429": {
+            "description": "Authentication attempt limit exceeded"
           }
         },
-        "security": []
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Login"
+              }
+            }
+          }
+        }
       }
     },
     "/auth/redeem": {
       "post": {
         "summary": "POST /auth/redeem",
         "responses": {
-          "200": {
-            "description": "Success"
-          },
           "401": {
             "description": "Authentication required"
           },
           "403": {
             "description": "Permission denied"
+          },
+          "201": {
+            "description": "Success"
+          },
+          "429": {
+            "description": "Authentication attempt limit exceeded"
           }
         },
-        "security": []
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Redeem"
+              }
+            }
+          }
+        }
       }
     },
     "/auth/me": {
@@ -1633,10 +2307,24 @@
             "description": "Success"
           },
           "401": {
-            "description": "Authentication required"
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "403": {
-            "description": "Permission denied"
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -1645,32 +2333,92 @@
       "post": {
         "summary": "POST /auth/logout",
         "responses": {
-          "200": {
-            "description": "Success"
-          },
           "401": {
-            "description": "Authentication required"
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "403": {
-            "description": "Permission denied"
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Success"
           }
-        }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Required with browser session cookies; obtain from login or /auth/me. Not required with a personal bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       }
     },
     "/auth/password": {
       "post": {
         "summary": "POST /auth/password",
         "responses": {
-          "200": {
-            "description": "Success"
-          },
           "401": {
-            "description": "Authentication required"
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "403": {
-            "description": "Permission denied"
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Success"
           }
-        }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordChange"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Required with browser session cookies; obtain from login or /auth/me. Not required with a personal bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       }
     },
     "/auth/tokens": {
@@ -1681,40 +2429,103 @@
             "description": "Success"
           },
           "401": {
-            "description": "Authentication required"
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "403": {
-            "description": "Permission denied"
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       },
       "post": {
         "summary": "POST /auth/tokens",
         "responses": {
-          "200": {
-            "description": "Success"
-          },
           "401": {
-            "description": "Authentication required"
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "403": {
-            "description": "Permission denied"
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Success"
           }
-        }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TokenName"
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Required with browser session cookies; obtain from login or /auth/me. Not required with a personal bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       }
     },
     "/auth/tokens/{id}": {
       "delete": {
         "summary": "DELETE /auth/tokens/{id}",
         "responses": {
-          "200": {
-            "description": "Success"
-          },
           "401": {
-            "description": "Authentication required"
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "403": {
-            "description": "Permission denied"
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Success"
           }
         },
         "parameters": [
@@ -1722,6 +2533,15 @@
             "name": "id",
             "in": "path",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Required with browser session cookies; obtain from login or /auth/me. Not required with a personal bearer token.",
             "schema": {
               "type": "string"
             }
@@ -1733,16 +2553,42 @@
       "post": {
         "summary": "POST /admin/invitations",
         "responses": {
-          "200": {
-            "description": "Success"
-          },
           "401": {
-            "description": "Authentication required"
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "403": {
-            "description": "Permission denied"
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Success"
           }
-        }
+        },
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Required with browser session cookies; obtain from login or /auth/me. Not required with a personal bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       },
       "get": {
         "summary": "GET /admin/invitations",
@@ -1751,12 +2597,27 @@
             "description": "Success"
           },
           "401": {
-            "description": "Authentication required"
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "403": {
-            "description": "Permission denied"
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
-        }
+        },
+        "x-required-role": "admin"
       }
     },
     "/admin/accounts": {
@@ -1767,12 +2628,27 @@
             "description": "Success"
           },
           "401": {
-            "description": "Authentication required"
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "403": {
-            "description": "Permission denied"
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
-        }
+        },
+        "x-required-role": "admin"
       }
     },
     "/admin/accounts/{id}": {
@@ -1783,10 +2659,24 @@
             "description": "Success"
           },
           "401": {
-            "description": "Authentication required"
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "403": {
-            "description": "Permission denied"
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -1797,22 +2687,56 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Required with browser session cookies; obtain from login or /auth/me. Not required with a personal bearer token.",
+            "schema": {
+              "type": "string"
+            }
           }
-        ]
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountPatch"
+              }
+            }
+          }
+        },
+        "x-required-role": "admin"
       }
     },
     "/admin/accounts/{id}/reset": {
       "post": {
         "summary": "POST /admin/accounts/{id}/reset",
         "responses": {
-          "200": {
-            "description": "Success"
-          },
           "401": {
-            "description": "Authentication required"
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "403": {
-            "description": "Permission denied"
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Success"
           }
         },
         "parameters": [
@@ -1823,8 +2747,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Required with browser session cookies; obtain from login or /auth/me. Not required with a personal bearer token.",
+            "schema": {
+              "type": "string"
+            }
           }
-        ]
+        ],
+        "x-required-role": "admin"
       }
     },
     "/groups/{id}/claim": {
@@ -1835,10 +2769,24 @@
             "description": "Success"
           },
           "401": {
-            "description": "Authentication required"
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "403": {
-            "description": "Permission denied"
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -1848,6 +2796,25 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Required with browser session cookies; obtain from login or /auth/me. Not required with a personal bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "force",
+            "in": "query",
+            "required": false,
+            "description": "Administrator-only explicit override. Draining and stop-before-start still apply.",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           }
         ]
@@ -1861,12 +2828,27 @@
             "description": "Success"
           },
           "401": {
-            "description": "Authentication required"
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "403": {
-            "description": "Permission denied"
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
-        }
+        },
+        "x-required-role": "admin"
       },
       "patch": {
         "summary": "PATCH /admin/settings",
@@ -1875,12 +2857,48 @@
             "description": "Success"
           },
           "401": {
-            "description": "Authentication required"
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "403": {
-            "description": "Permission denied"
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
-        }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsPatch"
+              }
+            }
+          }
+        },
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Required with browser session cookies; obtain from login or /auth/me. Not required with a personal bearer token.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       }
     },
     "/admin/usage": {
@@ -1891,26 +2909,55 @@
             "description": "Success"
           },
           "401": {
-            "description": "Authentication required"
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "403": {
-            "description": "Permission denied"
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
-        }
+        },
+        "x-required-role": "admin"
       }
     },
     "/admin/invitations/{id}": {
       "delete": {
         "summary": "DELETE /admin/invitations/{id}",
         "responses": {
-          "200": {
-            "description": "Success"
-          },
           "401": {
-            "description": "Authentication required"
+            "description": "Authentication required or expired",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "403": {
-            "description": "Permission denied"
+            "description": "Role or resource permission denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Success"
           }
         },
         "parameters": [
@@ -1921,8 +2968,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": false,
+            "description": "Required with browser session cookies; obtain from login or /auth/me. Not required with a personal bearer token.",
+            "schema": {
+              "type": "string"
+            }
           }
-        ]
+        ],
+        "x-required-role": "admin"
       }
     }
   },
@@ -2051,6 +3108,42 @@
           },
           "upstream": {
             "$ref": "#/components/schemas/Upstream"
+          },
+          "owner_id": {
+            "type": "string"
+          },
+          "owned_since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "owner_activity": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_activity": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "claimable_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cleanup_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "assigned_devices": {
+            "type": "integer"
+          },
+          "active_devices": {
+            "type": "integer"
+          },
+          "claimable": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -2076,7 +3169,6 @@
         },
         "required": [
           "name",
-          "credential_id",
           "hostname"
         ]
       },
@@ -2096,6 +3188,19 @@
           },
           "group_id": {
             "type": "string"
+          },
+          "owner_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "last_seen": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "active": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -2118,11 +3223,13 @@
           },
           "group_id": {
             "type": "string"
+          },
+          "name": {
+            "type": "string"
           }
         },
         "required": [
-          "public_key",
-          "group_id"
+          "public_key"
         ]
       },
       "Operation": {
@@ -2306,6 +3413,9 @@
           },
           "mtu": {
             "type": "integer"
+          },
+          "public_endpoint": {
+            "type": "string"
           }
         }
       },
@@ -2328,6 +3438,98 @@
           },
           "location_hostname": {
             "type": "string"
+          }
+        }
+      },
+      "Login": {
+        "type": "object",
+        "properties": {
+          "username": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "username",
+          "password"
+        ]
+      },
+      "Redeem": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "writeOnly": true
+          },
+          "username": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "token",
+          "password"
+        ]
+      },
+      "PasswordChange": {
+        "type": "object",
+        "properties": {
+          "old_password": {
+            "type": "string",
+            "writeOnly": true
+          },
+          "new_password": {
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "old_password",
+          "new_password"
+        ]
+      },
+      "TokenName": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "AccountPatch": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "user"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SettingsPatch": {
+        "type": "object",
+        "properties": {
+          "cleanup_timeout": {
+            "type": "string",
+            "example": "15m"
+          },
+          "public_endpoint": {
+            "type": "string",
+            "example": "vpn.example:51821"
           }
         }
       }

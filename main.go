@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -13,7 +15,6 @@ import (
 	"syscall"
 	"time"
 
-	"encoding/json"
 	"github.com/Wlczak/vlastas-vpn/api"
 	"github.com/Wlczak/vlastas-vpn/auth"
 	"github.com/Wlczak/vlastas-vpn/control"
@@ -22,7 +23,6 @@ import (
 	"github.com/Wlczak/vlastas-vpn/storage"
 	"github.com/Wlczak/vlastas-vpn/vpn"
 	"github.com/joho/godotenv"
-	"net"
 )
 
 func main() {

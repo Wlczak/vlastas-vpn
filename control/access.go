@@ -225,6 +225,9 @@ func (a *Access) RenameDevice(id, name string) error {
 	}
 	a.m.mu.Lock()
 	defer a.m.mu.Unlock()
+	if err = a.m.mutable(); err != nil {
+		return err
+	}
 	s := clone(a.m.s)
 	for i := range s.Devices {
 		if s.Devices[i].ID == id {

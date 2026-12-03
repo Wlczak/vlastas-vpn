@@ -1,6 +1,6 @@
 # Management API
 
-Base path: `/api/v1`. Requests and responses use JSON with snake_case fields. IDs are opaque. The API has no user authentication yet and binds to loopback by default.
+Base path: `/api/v1`. Requests and responses use JSON with snake_case fields. IDs are opaque. The API requires a browser session plus CSRF header for mutations, or a personal bearer token. Only login and invitation redemption are public. It binds to loopback by default. See [account setup, authorization, claims and cleanup](ACCOUNTS.md).
 
 ## Resources
 
@@ -11,16 +11,21 @@ Base path: `/api/v1`. Requests and responses use JSON with snake_case fields. ID
 | POST | `/credentials` | `{name, private_key, address, port?}` → credential metadata (`201`) |
 | GET | `/credentials` | Credential metadata array; never private keys |
 | GET / DELETE | `/credentials/{id}` | Metadata / delete unused credential (`204`) |
-| POST | `/groups` | `{name, credential_id, hostname}` → `{group, operation}` (`202`) |
+| POST | `/groups` | `{name, hostname, credential_id?}` → `{group, operation}` (`202`) |
 | GET | `/groups` | Group status array |
 | GET / DELETE | `/groups/{id}` | Status / asynchronously delete an empty group |
 | POST | `/groups/{id}/location` | `{hostname}` → operation (`202`) |
 | POST | `/groups/{id}/start` | Start or retry the requested location → operation (`202`) |
 | POST | `/groups/{id}/stop` | Drain and stop → operation (`202`) |
-| POST | `/devices` | `{public_key, group_id, address?}` → registered device (`201`) |
+| POST | `/devices` | `{name?, public_key, group_id?, address?}` → registered device (`201`) |
 | GET | `/devices` | Device array |
 | GET / DELETE | `/devices/{id}` | Device / immediately revoke (`204`) |
 | POST | `/devices/{id}/group` | `{group_id}` → drained move operation (`202`) |
+| POST | `/groups/{id}/claim` | Transfer eligible ownership without changing the route |
+| PATCH | `/devices/{id}` | `{name}` → rename a permitted device (`204`) |
+| GET | `/credential-pool` | Available/total credential counts; no credential records |
+| GET/PATCH | `/admin/settings` | Read configuration / update `cleanup_timeout`, `public_endpoint` |
+| GET | `/admin/usage` | 30-day history and current throughput/activity; admin only |
 | GET | `/operations` | Operation history |
 | GET | `/operations/{id}` | Current operation progress |
 
@@ -32,11 +37,30 @@ Groups include `upstream` byte counters and an optional `last_handshake` timesta
 
 Operations expose `id`, `kind`, `group_id`, optional `device_id`, `target`, `phase`, `deadline`, `remaining_flows`, and `error`. Terminal phases are `completed` and `failed`; poll the URL in the response `Location` header. During a location drain, the old hostname remains applied until stopped. There is never a second active location in the same group.
 
-A device move leaves its current `group_id` unchanged during the drain; the operation's `target` holds the requested destination. A stop disables restart restoration. Revocation is immediate, even during draining. Deleting a non-empty group or an assigned credential returns a conflict.
+A device move leaves its current `group_id` unchanged during the drain; the operation's `target` holds the requested destination. A stop disables restart restoration. Revocation is immediate, even during draining. Deleting a connection detaches its devices after draining; active devices owned by other users block deletion unless an admin explicitly forces it. Deleting an assigned credential returns a conflict.
+
+## Account endpoints
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/auth/login`, `/auth/redeem` | Public login / one-use invitation redemption |
+| GET | `/auth/me` | Account and session CSRF token |
+| POST | `/auth/logout`, `/auth/password` | Revoke login / change password and revoke credentials |
+| GET/POST | `/auth/tokens` | List token metadata / issue a named 90-day token |
+| DELETE | `/auth/tokens/{id}` | Revoke own personal token |
+| GET/POST | `/admin/invitations` | Admin list/create invitations |
+| DELETE | `/admin/invitations/{id}` | Admin revoke invitation |
+| GET | `/admin/accounts` | Admin list accounts |
+| PATCH | `/admin/accounts/{id}` | Admin set `role` and/or `enabled` |
+| POST | `/admin/accounts/{id}/reset` | Admin issue password reset invitation |
+
+`/auth/login` accepts `{username,password}`; `/auth/redeem` accepts `{token,username,password}` (omit username for resets). `/auth/password` accepts `{old_password,new_password}`. `/auth/tokens` accepts `{name}`. Account roles are `admin` and `user`. Personal API tokens inherit current account permissions.
+
+`?force=true` on admin group changes/deletion/claim explicitly overrides activity or claim protection. It does not bypass drain ordering. Users can join all shared connections, but see only their own devices/operations and cannot enumerate credentials.
 
 ## Example setup
 
-Put a credential JSON document in a protected file outside the repository:
+Authenticate first and pass your protected cookie jar plus CSRF header, or a bearer token, on the following requests. Put a credential JSON document in a protected file outside the repository:
 
 ```json
 {"name":"Brazil upstream","private_key":"<registered-private-key>","address":"10.64.0.2"}
@@ -54,7 +78,7 @@ Repeat with a different credential and relay for Australia. Wait for group start
 
 ## Failure behavior
 
-Errors have the shape `{"error":{"message":"..."}}`. `400` means invalid input, `404` a missing resource, `409` a conflicting assignment or operation, and `503` an unavailable dependency or storage/runtime failure. Request bodies are limited to 64 KiB and reject unknown fields or trailing JSON.
+Errors have the shape `{"error":{"message":"..."}}`. `401` means missing/expired authentication, `403` denied permissions, `429` authentication throttling, `400` invalid input, `404` a missing resource, `409` a conflicting assignment or operation, and `503` an unavailable dependency or storage/runtime failure. Request bodies are limited to 64 KiB and reject unknown fields or trailing JSON.
 
 The relay catalog refreshes every five minutes. A failed refresh preserves the last good list and marks it stale. With no successful fetch, `/locations` returns `503` with catalog status. Selecting an unavailable/ineligible hostname never silently chooses another relay.
 

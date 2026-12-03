@@ -730,5 +730,5 @@ func (m *Manager) serverInfo() map[string]any {
 	defer m.mu.Unlock()
 	pub, _ := routing.PublicKey(m.s.Settings["down_private_key"])
 	port, _ := strconv.Atoi(m.s.Settings["listen_port"])
-	return map[string]any{"public_key": pub, "listen_port": port, "client_network": "10.1.0.0/24", "mtu": 1420}
+	return map[string]any{"public_key": pub, "listen_port": port, "client_network": "10.1.0.0/24", "mtu": 1420, "public_endpoint": m.s.Settings["public_endpoint"]}
 }

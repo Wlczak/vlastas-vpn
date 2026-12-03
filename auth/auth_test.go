@@ -139,3 +139,42 @@ func TestRateLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestResetInvitationAndRevocation(t *testing.T) {
+	s, admin := fixture(t)
+	invite, err := s.Invite(admin.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.RevokeInvitation(admin.ID, invite.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Redeem(invite.Token, "alice", "a long password"); err == nil {
+		t.Fatal("revoked invitation accepted")
+	}
+	inv, err := s.Invite(admin.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := s.Redeem(inv.Token, "alice", "a long password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := s.IssueToken(u.ID, "script")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reset, err := s.Invite(admin.ID, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Redeem(reset.Token, "", "replacement password"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Authenticate(token.Token, "api"); err == nil {
+		t.Fatal("reset did not revoke token")
+	}
+	if _, _, err = s.Login("alice", "replacement password"); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -57,6 +57,7 @@ func throttled(c *gin.Context, s *auth.Service) bool {
 	return true
 }
 func authRoutes(r *gin.RouterGroup, m *control.Manager, s *auth.Service, o AuthOptions) {
+	r.Use(func(c *gin.Context) { c.Header("Cache-Control", "no-store"); c.Next() })
 	r.POST("/auth/login", func(c *gin.Context) {
 		if !origin(c, o) || !throttled(c, s) {
 			return

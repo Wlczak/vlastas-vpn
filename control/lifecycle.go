@@ -72,7 +72,7 @@ func (a *Access) Claim(gid string, force bool) (storage.Group, error) {
 			member = true
 		}
 	}
-	if !member && !(u.Role == "admin" && force) {
+	if !member && (u.Role != "admin" || !force) {
 		return g, bad(403, "assign one of your devices before claiming")
 	}
 	if m.now().Before(claimAt(g)) && !force {

@@ -15,13 +15,15 @@ The API listens on `127.0.0.1:8080`, WireGuard on UDP `51821`, and SQLite data l
 | `VVPN_API_ADDR` | `127.0.0.1:8080` | Management HTTP listener |
 | `VVPN_WG_PORT` | `51821` | Shared client WireGuard UDP port |
 | `VVPN_DB_PATH` | `data/state.db` | SQLite database path |
+| `VVPN_PUBLIC_ORIGIN` | request origin | Canonical HTTPS browser origin when behind a reverse proxy |
+| `VVPN_ALLOW_INSECURE_HTTP` | `false` | Explicit local HTTP development mode; loopback only |
 | `DOWN_PRIVATE_KEY` | generated on first run | Optional initial server identity; must match persisted identity thereafter |
 
-An optional `.env` is loaded without overriding existing environment variables. Keep the API on a trusted local interface: user authentication and ACLs are future work. SQLite contains upstream and server private keys; the database is created with mode `0600`. Protect its directory and backups too. Run one backend process per database.
+An optional `.env` is loaded without overriding existing environment variables. The API requires authentication. Bootstrap an administrator with `go run . bootstrap-admin`, redeem the invitation, and use a browser session or personal API token. See [account setup and permissions](docs/ACCOUNTS.md). SQLite contains upstream and server private keys; the database is created with mode `0600`. Protect its directory and backups too. Run one backend process per database.
 
 ## Configure at runtime
 
-Use the API to upload two **already registered** Mullvad WireGuard credentials, create groups (for example Brazil and Australia), then register client public keys in those groups. Each credential is assigned exclusively to one group. Private keys are accepted on creation but never returned by the API.
+Use the API to upload two **already registered** Mullvad WireGuard credentials, create groups (for example Brazil and Australia), then register client public keys in those groups. Each credential is assigned exclusively to one group. Ordinary users receive an available credential automatically; only admins manage the credential pool. Private keys are accepted on creation but never returned by the API.
 
 See [API reference](docs/API.md) for request formats and [live acceptance checks](docs/ACCEPTANCE.md) for verification. The machine-readable specification is [OpenAPI](docs/openapi.json).
 
@@ -53,7 +55,7 @@ Changes return an operation ID and proceed asynchronously:
 
 While draining, new flows are dropped. Existing TCP flows continue until their shutdown is observed; UDP flows expire after 10 seconds of inactivity and ICMP echo exchanges after 5 seconds. The drain ends when no flows remain or after 30 seconds. At the deadline, remaining flows are interrupted. UDP applications have no close signal, so their completion is approximated by idle timeout.
 
-The old gateway is completely stopped before its replacement starts. A startup failure leaves the group blocked; inspect the operation and retry using the start endpoint or select another relay. Other groups keep forwarding. Device moves drain only the moved device and invalidate its previous flow/queued-reply state at cutover.
+The old gateway is completely stopped before its replacement starts. Changes requested by an owner are blocked by other users’ recently active devices; admins may explicitly override that protection. A startup failure leaves the group blocked; inspect the operation and retry using the start endpoint or select another relay. Other groups keep forwarding. Device moves drain only the moved device and invalidate its previous flow/queued-reply state at cutover. Connections are shared, claimable after owner inactivity or 24-hour tenure, and automatically cleaned up after 15 minutes without device activity. Cleanup preserves devices as unassigned.
 
 Group status also exposes upstream byte counters and the latest handshake timestamp when available. The `connected` phase means the local WireGuard device and routing stack started successfully; it does not prove a remote handshake or working internet exit. Verify the live path with the acceptance procedure.
 
@@ -76,4 +78,4 @@ go test -race ./...
 go vet ./...
 ```
 
-Automated tests use fake gateways and isolated networking fixtures; real Mullvad connectivity requires registered credentials. No native client or account-registration integration is included. The Android project remains on hold: [vlastas-vpn-android](https://github.com/Wlczak/vlastas-vpn-android).
+Automated tests use fake gateways and isolated networking fixtures; real Mullvad connectivity requires registered credentials. The production frontend remains pending design review; a static proposal is included separately. No native client or Mullvad account-registration integration is included. The Android project remains on hold: [vlastas-vpn-android](https://github.com/Wlczak/vlastas-vpn-android).

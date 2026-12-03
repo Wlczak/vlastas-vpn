@@ -22,7 +22,9 @@ type Series struct {
 	Upload   uint64 `json:"upload"`
 	Download uint64 `json:"download"`
 }
+type pair struct{ user, group string }
 type Recorder struct {
+	byPair   map[pair]Live
 	inflight []routing.Usage
 	mu       sync.Mutex
 	db       *sql.DB
@@ -37,15 +39,27 @@ func New(db *sql.DB) *Recorder { return &Recorder{db: db} }
 func (r *Recorder) Observe(samples []routing.Usage, now time.Time) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	pairs := map[pair]Live{}
 	var up, down uint64
 	for _, s := range samples {
 		up += s.Upload
 		down += s.Download
+		key := pair{s.UserID, s.GroupID}
+		value := pairs[key]
+		value.UploadPerSecond += float64(s.Upload)
+		value.DownloadPerSecond += float64(s.Download)
+		pairs[key] = value
 	}
 	if !r.last.IsZero() {
 		seconds := now.Sub(r.last).Seconds()
 		if seconds > 0 {
 			r.live = Live{float64(up) / seconds, float64(down) / seconds}
+			for key, value := range pairs {
+				value.UploadPerSecond /= seconds
+				value.DownloadPerSecond /= seconds
+				pairs[key] = value
+			}
+			r.byPair = pairs
 		}
 	}
 	r.last = now
@@ -125,4 +139,17 @@ func (r *Recorder) History(now time.Time, user, group string) ([]Series, error) 
 		out = append(out, s)
 	}
 	return out, rows.Err()
+}
+
+func (r *Recorder) LiveFor(user, group string) Live {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := Live{}
+	for key, value := range r.byPair {
+		if (user == "" || key.user == user) && (group == "" || key.group == group) {
+			out.UploadPerSecond += value.UploadPerSecond
+			out.DownloadPerSecond += value.DownloadPerSecond
+		}
+	}
+	return out
 }

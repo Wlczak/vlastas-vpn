@@ -98,7 +98,7 @@ func (a *Access) Statistics(user, group string) (Statistics, error) {
 		return Statistics{}, bad(503, "usage history unavailable")
 	}
 	s := m.snapshot()
-	out := Statistics{Live: m.usage.Live(), History: history, Connections: len(s.Groups), AvailableCredentials: len(s.Credentials) - len(s.Groups)}
+	out := Statistics{Live: m.usage.LiveFor(user, group), History: history, Connections: len(s.Groups), AvailableCredentials: len(s.Credentials) - len(s.Groups)}
 	for _, d := range s.Devices {
 		if (user == "" || d.OwnerID == user) && (group == "" || d.GroupID == group) {
 			if d.GroupID != "" {
