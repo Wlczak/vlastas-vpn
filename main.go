@@ -1,40 +1,156 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"log"
+	"net/http"
 	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"syscall"
+	"time"
 
+	"github.com/Wlczak/vlastas-vpn/control"
+	"github.com/Wlczak/vlastas-vpn/routing"
+	"github.com/Wlczak/vlastas-vpn/state"
+	"github.com/Wlczak/vlastas-vpn/storage"
 	"github.com/Wlczak/vlastas-vpn/vpn"
 	"github.com/joho/godotenv"
 )
 
 func main() {
-	// r := SetupRouter()
-
-	// go func() {
-	// 	err := r.Run()
-	// 	h.PanicChckErr(err)
-	// }()
-
-	// state.SetStateDefaults()
-
-	if err := godotenv.Load(); err != nil {
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	if err := run(ctx); err != nil {
 		log.Fatal(err)
 	}
-
-	config := vpn.VpnConfig{
-		UpPrivateKey:                  os.Getenv("UP_PRIVATE_KEY"),
-		UpPeerPublicKey:               os.Getenv("UP_PEER_PUBLIC_KEY"),
-		UpEndpoint:                    os.Getenv("UP_ENDPOINT"),
-		UpAllowedIP:                   os.Getenv("UP_ALLOWED_IP"),
-		UpPersistentKeepaliveInterval: os.Getenv("UP_PERSISTENT_KEEPALIVE_INTERVAL"),
-		UpInterfaceIp:                 os.Getenv("UP_INTERFACE_IP"),
-		DownPrivateKey:                os.Getenv("DOWN_PRIVATE_KEY"),
-		DownClientPublicKey:           os.Getenv("DOWN_CLIENT_PUBLIC_KEY"),
+}
+func env(name, fallback string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
 	}
-
-	if _, err := vpn.StartVpn(config); err != nil {
-		log.Fatal(err)
+	return fallback
+}
+func initialize(db *storage.Store, key string, port uint16) (string, error) {
+	s, err := db.Load()
+	if err != nil {
+		return "", err
 	}
-	select {}
+	if s.Settings == nil {
+		s.Settings = map[string]string{}
+	}
+	saved := s.Settings["down_private_key"]
+	if saved != "" {
+		if key != "" && key != saved {
+			return "", fmt.Errorf("DOWN_PRIVATE_KEY differs from persisted listener key")
+		}
+		key = saved
+	} else if key == "" {
+		key, err = routing.GenerateKey()
+		if err != nil {
+			return "", err
+		}
+	}
+	if vpn.ValidateKey(key) != nil {
+		return "", fmt.Errorf("invalid DOWN_PRIVATE_KEY")
+	}
+	s.Settings["down_private_key"] = key
+	s.Settings["listen_port"] = strconv.Itoa(int(port))
+	if err = db.Save(s); err != nil {
+		return "", err
+	}
+	return key, nil
+}
+func run(ctx context.Context) error {
+	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	port, err := strconv.ParseUint(env("VVPN_WG_PORT", "51821"), 10, 16)
+	if err != nil || port == 0 {
+		return fmt.Errorf("VVPN_WG_PORT must be 1..65535")
+	}
+	db, err := storage.Open(env("VVPN_DB_PATH", filepath.Join("data", "state.db")))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	key, err := initialize(db, os.Getenv("DOWN_PRIVATE_KEY"), uint16(port))
+	if err != nil {
+		return err
+	}
+	d := routing.New()
+	defer d.Close()
+	listener, err := routing.Listen(d, key, uint16(port))
+	if err != nil {
+		return fmt.Errorf("start shared WireGuard listener: %w", err)
+	}
+	defer listener.Close()
+	catalog := state.NewCatalog(nil, "")
+	_ = catalog.Refresh(ctx)
+	m, err := control.New(db, catalog, d, listener, nil)
+	if err != nil {
+		return err
+	}
+	defer m.Close()
+	m.Tick()
+	workers, cancelWorkers := context.WithCancel(ctx)
+	defer cancelWorkers()
+	catalogDone := make(chan struct{})
+	go func() { defer close(catalogDone); catalog.Run(workers) }()
+	tickDone := make(chan struct{})
+	go func() {
+		defer close(tickDone)
+		ticker := time.NewTicker(100 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-workers.Done():
+				return
+			case <-ticker.C:
+				m.Tick()
+			}
+		}
+	}()
+	server := &http.Server{Addr: env("VVPN_API_ADDR", "127.0.0.1:8080"), Handler: SetupRouter(m), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
+	serverErr := make(chan error, 1)
+	go func() { serverErr <- server.ListenAndServe() }()
+	log.Printf("management API listening on %s; WireGuard UDP port %d", server.Addr, port)
+	var result error
+	select {
+	case <-ctx.Done():
+	case result = <-serverErr:
+		if errors.Is(result, http.ErrServerClosed) {
+			result = nil
+		}
+	}
+	m.BeginShutdown()
+	cancelWorkers()
+	<-tickDone
+	deadline := time.NewTimer(30 * time.Second)
+	poll := time.NewTicker(100 * time.Millisecond)
+drain:
+	for !m.Drained() {
+		select {
+		case <-deadline.C:
+			break drain
+		case <-poll.C:
+		}
+	}
+	deadline.Stop()
+	poll.Stop()
+	m.Close()
+	listener.Close()
+	shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := server.Shutdown(shutdown); err != nil {
+		_ = server.Close()
+		if result == nil {
+			result = err
+		}
+	}
+	<-catalogDone
+	return result
 }

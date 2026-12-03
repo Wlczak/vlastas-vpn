@@ -1,15 +1,5 @@
 package state
 
-type ServerState struct {
-	LocationService *ServerLocationService
-}
-
-type ServerLocationService struct {
-	CurrentLocation MullvadServerLocation
-	locationList    []MullvadServerLocation
-	lastFetchedAt   int64
-}
-
 type MullvadServerLocation struct {
 	Hostname             string   `json:"hostname"`
 	CountryCode          string   `json:"country_code"`

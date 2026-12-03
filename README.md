@@ -1,39 +1,79 @@
-# Vlasta'S VPN
+# Vlasta's VPN
 
-The backend service for the Vlasta's VPN project or VPN
+A Go backend that routes devices through independently selected Mullvad locations. Devices share one WireGuard endpoint; each group has its own registered Mullvad credential, relay, forwarding stack, and NAT state.
 
-## Docs
+## Run
 
-- [API](https://wlczak.github.io/vlastas-vpn/)
+```sh
+go run .
+```
 
-## The road to the MVP
+The API listens on `127.0.0.1:8080`, WireGuard on UDP `51821`, and SQLite data lives in `data/state.db`. The first run generates and persists a server private key. No upstream credentials are required to start the API.
 
-The current goal is to get the simplest version of this project as is realistically practical. The MVP aims for a release which supports live fetching and parsing of the Mullvad server list as well as creating a tunnel between connected devices and the Mullvad servers. The connection will be configurable from a simple HTML control panel or the public APi and will be accompanied by a release of the android app. The next stage of the project will likely aim at broadening platform support and user authentication for any practical use.
+| Environment variable | Default | Purpose |
+| --- | --- | --- |
+| `VVPN_API_ADDR` | `127.0.0.1:8080` | Management HTTP listener |
+| `VVPN_WG_PORT` | `51821` | Shared client WireGuard UDP port |
+| `VVPN_DB_PATH` | `data/state.db` | SQLite database path |
+| `DOWN_PRIVATE_KEY` | generated on first run | Optional initial server identity; must match persisted identity thereafter |
 
-### MVP Update
+An optional `.env` is loaded without overriding existing environment variables. Keep the API on a trusted local interface: user authentication and ACLs are future work. SQLite contains upstream and server private keys; the database is created with mode `0600`. Protect its directory and backups too. Run one backend process per database.
 
-The first goal was to release the VPN backend along with native clients, but since the whole project is built around Wireguard, which has famously a lot of native clients. I will be focusing on this backend until it is ready for release.
+## Configure at runtime
 
-### 1st stage
+Use the API to upload two **already registered** Mullvad WireGuard credentials, create groups (for example Brazil and Australia), then register client public keys in those groups. Each credential is assigned exclusively to one group. Private keys are accepted on creation but never returned by the API.
 
-- [ ] Working tunneling from devices to target VPN server (code implemented but not in use)
-- [ ] Basic unstyled server dashboard for switching target server/device IP location (rework with some js)
-- [ ] Fetching of Mullvad servers (make into timed cache instead of fetch calls)
-- [ ] Public user API for changing the target Mullvad server (needs to be pretty solid)
+See [API reference](docs/API.md) for request formats and [live acceptance checks](docs/ACCEPTANCE.md) for verification. The machine-readable specification is [OpenAPI](docs/openapi.json).
 
-### 2nd stage
+`GET /api/v1/server` returns the shared server public key, UDP port, client subnet, and MTU. A client gets a unique address from `10.1.0.2` through `10.1.0.254`; its address and endpoint stay unchanged when it moves between groups.
 
-- [ ] user accounts + auth (no user roles)
+Example native WireGuard client configuration:
 
-### 3rd stage
+```ini
+[Interface]
+PrivateKey = <client-private-key>
+Address = <assigned-client-address>/32
+DNS = 1.1.1.1
+MTU = 1420
 
-- [ ] Admin accounts
-- [ ] user limits
-- [ ] switching quota/points system
-- [ ] support for multiple mullvad connections
+[Peer]
+PublicKey = <public-key-from-server-api>
+Endpoint = <backend-host>:51821
+AllowedIPs = 0.0.0.0/0
+PersistentKeepalive = 25
+```
 
-## Client projects
+This step supports IPv4 only. Disable IPv6 on clients, or otherwise block IPv6 outside the tunnel, to avoid bypassing the VPN. Direct device-to-device traffic is blocked. Client private keys remain on clients.
 
-### Android
+## Location changes and device moves
 
-- Vlasta's VPN for Android: https://github.com/Wlczak/vlastas-vpn-android (on hold until server is up to functional standard)
+Changes return an operation ID and proceed asynchronously:
+
+`connected → draining → stopping → starting → connected`
+
+While draining, new flows are dropped. Existing TCP flows continue until their shutdown is observed; UDP flows expire after 10 seconds of inactivity and ICMP echo exchanges after 5 seconds. The drain ends when no flows remain or after 30 seconds. At the deadline, remaining flows are interrupted. UDP applications have no close signal, so their completion is approximated by idle timeout.
+
+The old gateway is completely stopped before its replacement starts. A startup failure leaves the group blocked; inspect the operation and retry using the start endpoint or select another relay. Other groups keep forwarding. Device moves drain only the moved device and invalidate its previous flow/queued-reply state at cutover.
+
+The `connected` phase means the local WireGuard device and routing stack started successfully; it does not prove a remote handshake or working internet exit. Verify the live path with the acceptance procedure.
+
+SQLite records requested configuration separately from runtime status. A restart restores enabled groups at their requested locations and marks interrupted operations failed; live transport connections and flow tables do not survive restart. SIGINT/SIGTERM drains traffic for up to 30 seconds before closing the endpoint.
+
+## Migrating the previous `.env` setup
+
+1. Keep `DOWN_PRIVATE_KEY` on the first run to preserve the client-facing server public key.
+2. Upload `UP_PRIVATE_KEY` and `UP_INTERFACE_IP` through `POST /api/v1/credentials`. Use the UDP port from `UP_ENDPOINT` (normally `51820`).
+3. Find the active relay matching the old upstream key/address in `GET /api/v1/locations`, then create a group with its hostname and the uploaded credential ID.
+4. Register `DOWN_CLIENT_PUBLIC_KEY` as a device with address `10.1.0.2` in that group. Existing client configuration can then keep its key, address, and server endpoint.
+
+Legacy `UP_*` and `DOWN_CLIENT_PUBLIC_KEY` variables are no longer applied automatically. The original `vpn.StartVpn` function remains available as a reference connection path. The web dashboard is not enabled in this step.
+
+## Development
+
+```sh
+go test ./...
+go test -race ./...
+go vet ./...
+```
+
+Automated tests use fake gateways and isolated networking fixtures; real Mullvad connectivity requires registered credentials. No native client or account-registration integration is included. The Android project remains on hold: [vlastas-vpn-android](https://github.com/Wlczak/vlastas-vpn-android).
