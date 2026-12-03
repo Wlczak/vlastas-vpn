@@ -38,7 +38,12 @@ type Catalog interface {
 }
 type Factory func(vpn.VpnConfig, func([]byte)) (vpn.PacketGateway, error)
 type GroupStatus struct {
-	Stats *vpn.UpstreamStats `json:"upstream,omitempty"`
+	AssignedDevices int                `json:"assigned_devices"`
+	ActiveDevices   int                `json:"active_devices"`
+	Claimable       bool               `json:"claimable"`
+	ClaimableAt     time.Time          `json:"claimable_at"`
+	CleanupAt       time.Time          `json:"cleanup_at"`
+	Stats           *vpn.UpstreamStats `json:"upstream,omitempty"`
 	storage.Group
 	Phase           string `json:"phase"`
 	AppliedLocation string `json:"applied_location,omitempty"`
@@ -220,6 +225,7 @@ func (m *Manager) groups() []GroupStatus {
 				}
 			}
 		}
+		m.decorate(&v)
 		out = append(out, v)
 	}
 	return out
@@ -343,13 +349,6 @@ func (m *Manager) groupAction(gid, kind, target string, actor ...string) (storag
 	if kind == "location" {
 		if _, err = m.catalog.Resolve(target); err != nil {
 			return storage.Operation{}, m.relayError()
-		}
-	}
-	if kind == "delete" {
-		for _, d := range m.s.Devices {
-			if d.GroupID == gid {
-				return storage.Operation{}, bad(409, "group still contains devices")
-			}
 		}
 	}
 	if kind != "location" && kind != "start" && kind != "stop" && kind != "delete" {
@@ -619,6 +618,7 @@ func (m *Manager) advance(i int) {
 			s := clone(m.s)
 			s.Operations[i].Phase = "completed"
 			if o.Kind == "delete" {
+				m.unassign(&s, o.GroupID)
 				for j, g := range s.Groups {
 					if g.ID == o.GroupID {
 						s.Groups = append(s.Groups[:j], s.Groups[j+1:]...)
@@ -626,7 +626,11 @@ func (m *Manager) advance(i int) {
 					}
 				}
 			}
+			before := clone(m.s)
 			if m.commit(s) == nil {
+				if o.Kind == "delete" {
+					m.detachDeletedDevices(before, o.GroupID)
+				}
 				if r != nil {
 					r.phase = "stopped"
 				}

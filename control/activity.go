@@ -27,6 +27,9 @@ func (m *Manager) noteActivity(device string, at time.Time) {
 func (m *Manager) SampleActivity() error {
 	m.policyMu.Lock()
 	defer m.policyMu.Unlock()
+	return m.sampleActivity()
+}
+func (m *Manager) sampleActivity() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	source, ok := m.peers.(interface {

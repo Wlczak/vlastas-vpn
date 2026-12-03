@@ -1812,6 +1812,32 @@
           }
         ]
       }
+    },
+    "/groups/{id}/claim": {
+      "post": {
+        "summary": "POST /groups/{id}/claim",
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "403": {
+            "description": "Permission denied"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {

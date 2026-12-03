@@ -71,16 +71,17 @@ func (a *Access) Groups() ([]GroupStatus, error) {
 	}
 	return out, nil
 }
-func (a *Access) Devices() ([]storage.Device, error) {
+func (a *Access) Devices() ([]DeviceStatus, error) {
 	u, done, err := a.lock(false)
 	defer done()
 	if err != nil {
 		return nil, err
 	}
-	out := []storage.Device{}
+	out := []DeviceStatus{}
 	for _, d := range a.m.snapshot().Devices {
 		if u.Role == "admin" || d.OwnerID == u.ID {
-			out = append(out, d)
+			seen := a.m.activity[d.ID]
+			out = append(out, DeviceStatus{Device: d, LastSeen: seen, Active: !a.m.blocked[d.ID] && !seen.IsZero() && a.m.now().Sub(seen) < ActiveWindow})
 		}
 	}
 	return out, nil
@@ -179,6 +180,12 @@ func (a *Access) GroupAction(gid, kind, target string, force bool) (storage.Oper
 	}
 	if u.Role != "admin" && group.OwnerID != u.ID {
 		return storage.Operation{}, bad(403, "connection owner required")
+	}
+	if err = a.m.sampleActivity(); err != nil {
+		return storage.Operation{}, err
+	}
+	if (kind == "location" || kind == "delete" || kind == "stop") && !force && a.m.foreignActive(gid, u.ID) {
+		return storage.Operation{}, bad(409, "another user's device is active; administrator force is required")
 	}
 	return a.m.groupAction(gid, kind, target, u.ID)
 }

@@ -92,7 +92,7 @@ func TestManagementAPI(t *testing.T) {
 	if dev["address"] != "10.1.0.2" {
 		t.Fatal("address allocation")
 	}
-	request("DELETE", "/groups/"+gid, "", 409)
+
 	request("POST", "/devices", fmt.Sprintf(`{"public_key":%q,"group_id":%q}`, testKey(2), gid), 409)
 	op := request("POST", "/groups/"+gid+"/location", `{"hostname":"au"}`, 202)
 	request("GET", "/operations/"+op["id"].(string), "", 200)

@@ -278,6 +278,14 @@ func SetupApiRouter(r *gin.RouterGroup, m *control.Manager, accounts *auth.Servi
 		}
 		missing(c)
 	})
+	r.POST("/groups/:id/claim", func(c *gin.Context) {
+		v, err := access(c, m).Claim(c.Param("id"), c.Query("force") == "true")
+		if err != nil {
+			failure(c, err)
+			return
+		}
+		c.JSON(200, v)
+	})
 	legacyRoutes(r, m)
 	return r
 }
