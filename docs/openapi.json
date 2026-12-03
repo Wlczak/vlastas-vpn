@@ -2,8 +2,8 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Vlasta's VPN management API",
-    "version": "2.0.0",
-    "description": "Authenticated management API with invitations, admin/user roles, shared claimable connections and 30-day operational usage. Session-cookie mutations require CSRF headers. See docs/ACCOUNTS.md for bootstrap and ownership rules."
+    "version": "2.1.0",
+    "description": "Authenticated management API with invitations, admin/user roles, shared claimable connections and per-device operational usage retained for one year with weekly expiry. Session-cookie mutations require CSRF headers. See docs/ACCOUNTS.md for bootstrap and ownership rules."
   },
   "servers": [
     {
@@ -2903,10 +2903,17 @@
     },
     "/admin/usage": {
       "get": {
-        "summary": "GET /admin/usage",
+        "summary": "Attributed per-device usage and current activity",
         "responses": {
           "200": {
-            "description": "Success"
+            "description": "Attributed historical usage and filtered live throughput",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Statistics"
+                }
+              }
+            }
           },
           "401": {
             "description": "Authentication required or expired",
@@ -2927,9 +2934,49 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Invalid days value"
           }
         },
-        "x-required-role": "admin"
+        "x-required-role": "admin",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "user_id",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "group_id",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "device_id",
+            "schema": {
+              "type": "string"
+            },
+            "required": false
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 365,
+              "default": 30
+            },
+            "required": false
+          }
+        ]
       }
     },
     "/admin/invitations/{id}": {
@@ -3144,6 +3191,14 @@
           },
           "claimable": {
             "type": "boolean"
+          },
+          "pending": {
+            "type": "boolean",
+            "description": "A conflicting group or device operation is in progress."
+          },
+          "pending_phase": {
+            "type": "string",
+            "description": "Pending group-wide transition; installed runtime remains in phase."
           }
         },
         "required": [
@@ -3268,6 +3323,17 @@
             "type": "integer"
           },
           "error": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finished_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resource_name": {
             "type": "string"
           }
         },
@@ -3530,6 +3596,87 @@
           "public_endpoint": {
             "type": "string",
             "example": "vpn.example:51821"
+          }
+        }
+      },
+      "UsageSeries": {
+        "type": "object",
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "group_id": {
+            "type": "string"
+          },
+          "device_name": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "group_name": {
+            "type": "string"
+          },
+          "bucket": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unix start of a five-minute bucket."
+          },
+          "removed": {
+            "type": "boolean"
+          },
+          "upload": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "download": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "Statistics": {
+        "type": "object",
+        "properties": {
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UsageSeries"
+            }
+          },
+          "live": {
+            "type": "object",
+            "properties": {
+              "upload_per_second": {
+                "type": "number",
+                "minimum": 0
+              },
+              "download_per_second": {
+                "type": "number",
+                "minimum": 0
+              }
+            }
+          },
+          "active_devices": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "assigned_devices": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "connections": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "available_credentials": {
+            "type": "integer",
+            "minimum": 0
           }
         }
       }

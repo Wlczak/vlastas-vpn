@@ -27,7 +27,7 @@ Use HTTPS through a trusted reverse proxy, set `VVPN_PUBLIC_ORIGIN=https://vpn.e
 
 Usernames contain 3–32 lowercase letters/digits/dots/underscores/hyphens. Passwords contain 12–128 bytes. Argon2id hashes use a random salt, 64 MiB memory, three passes and one lane. At most two password hash jobs run concurrently. Login and invitation redemption permit ten attempts per remote IP per five minutes.
 
-There is no production login page yet: this phase delivers authenticated APIs and a separate frontend design proposal.
+The browser interface is now available at the management address. Open **Use an invitation** on the sign-in page to redeem the bootstrap token, or use the API commands above. See [frontend workflows](FRONTEND.md).
 
 ## Invitations, sessions and tokens
 
@@ -64,8 +64,8 @@ Cleanup follows normal drained deletion: stop the gateway, detach all devices, r
 
 ## Statistics and configuration
 
-`GET /admin/usage?user_id=...&group_id=...` returns current routed throughput/activity and 30-day usage history, grouped into five-minute buckets. Upload means client → upstream; download means upstream → client. Bytes include the routed IPv4 packet and exclude WireGuard transport overhead. Handshake/transport counters remain separate in connection status.
+`GET /admin/usage?user_id=...&group_id=...&device_id=...&days=365` returns current routed throughput/activity and per-device usage history, grouped into five-minute buckets. `days` is 1–365 and defaults to 30. Upload means client → upstream; download means upstream → client. Bytes include the routed IPv4 packet and exclude WireGuard transport overhead. Handshake/transport counters remain separate in connection status.
 
-Routing captures the device/account/connection attribution at packet time. Samples flush every minute and on graceful shutdown. A crash can lose the last unflushed minute; statistics are operational measurements, not billing records. Historical identifiers remain available after resources are deleted. Old buckets are pruned on flush. Usage is measured after this upgrade; earlier usage cannot be reconstructed.
+Routing captures the device/account/connection attribution at packet time. Samples flush every minute and on graceful shutdown. A crash can lose the last unflushed minute; statistics are operational measurements, not billing records. Historical device/location identities and display names remain available after removal. Reporting excludes traffic older than one year; physical historical cleanup runs weekly and catches up after downtime. Removing a device revokes access immediately, while its statistics remain attributed to the original identity. Usage is measured after this upgrade; earlier usage cannot be reconstructed.
 
 `GET/PATCH /admin/settings` exposes the cleanup timeout and public WireGuard endpoint. Listener/database details are read-only deployment information. The public endpoint is returned by `/server` for future client configuration generation; changing it does not rebind the server's UDP listener.

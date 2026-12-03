@@ -1,55 +1,69 @@
-# Frontend proposal — review before implementation
+# Management frontend
 
-The latest feedback is explored in [round two](DESIGN-ROUND2.md), with [four multi-screen review sheets](design-round2-review.html) and [interactive variants](design-round2.html).
+The frontend is embedded in the Go binary and served on the same address as the API. It implements **B — Grouped workspace** from [design round two](DESIGN-ROUND2.md): devices grouped under their location, navigation on the left, a user-icon dropdown, and network statistics/recent operations on the right. Settings use categories on the left and a form alongside them. There is no separate frontend server, Node build, CDN or browser-side API token storage.
 
-Four alternative layouts are now available: [compare the directions](design-directions-comparison.html), [try the previews](design-directions.html), or read the [comparison notes](DESIGN-DIRECTIONS.md). The proposal below is preserved while a direction is chosen.
+## Start and sign in
 
-Open [the standalone proposal](frontend-proposal.html) in a browser. It works from a local file, requires no installation and makes no network requests. Every account, graph, key and connection shown is sample data. Actions demonstrate a proposed flow; they do not operate the backend or generate credentials.
+1. Run `make bootstrap-admin` against the intended database. It prints a one-use administrator invitation token.
+2. Start `make dev` and open `http://127.0.0.1:8080` (or your configured management address).
+3. Choose **Use an invitation**, paste the token, and create the administrator account. Sign in.
+4. In **Settings → General**, set the public WireGuard endpoint, for example `vpn.example:51821`.
+5. In **Settings → Mullvad keys**, add WireGuard credentials already registered with Mullvad. Each simultaneous location uses one key.
 
-This revision follows the request for a friendly, utilitarian interface with less startup styling. It opens on **Devices**, with ordinary tabs for **Devices** and **Locations**. Administrators also get **Usage**, **Users** and **Settings**. **My account** is available beside the signed-in name.
+For deployment use `make prod`, an HTTPS reverse proxy and `VVPN_PUBLIC_ORIGIN` as described in [account setup](ACCOUNTS.md). The development profile explicitly permits local HTTP sessions; production sessions use Secure cookies.
 
-## Everyday screens
+## Device and location workflows
 
-- **Devices:** the count and Add device action sit together immediately above the table. Device names open editing; location names open location selection. Unassigned devices offer Choose location directly in the row. Status includes recent activity where available. On narrow screens, rows stack with field labels.
-- **Locations:** a searchable table with status, assigned/online device counts and ownership. Owned location names open management, claim actions sit beside the owner, and device assignment remains an explicit button. Filters select owned or claimable locations. Relay details and ownership restrictions sit in expandable rows. Changing-location and startup-failure states expand their explanations automatically.
-- **Device setup:** add a device with a locally generated key or an existing public key. Location selection opens with the selected device or destination already chosen. This prototype does not generate keys or download configurations.
-- **Location management:** create using a free registered key, join, claim, change location, retry or delete. Changes show blocked new traffic and a drain of up to 30 seconds; the old tunnel stops before the next starts. Other users' active devices protect locations from changes; administrators can acknowledge an override.
+- **Add a device:** name it, generate a WireGuard key in the browser or paste an existing public key, then select an initial ready location or leave it unassigned. Browser generation uses Web Crypto X25519 and requires a supporting browser over HTTPS or localhost. An unsupported browser can use the existing-key path.
+- **Download configuration:** the generated private key stays in browser memory and is never submitted to the server. Download before leaving the completion screen. Closing/refreshing with an undownloaded key prompts before discarding it. No client private key is persisted by the frontend. With an existing public key, the completion screen gives the public connection parameters for the configuration you manage yourself.
+- **Move/join/detach:** choose an existing ready location from the device row. The device retains its key, VPN address and endpoint. The backend drains its traffic for up to 30 seconds; the UI polls the operation and disables conflicting actions. An empty destination leaves it registered but unassigned.
+- **Create a location:** search country, city or relay, choose a name and allocate a free registered key. Administrators may select a specific free key; ordinary users receive one automatically. An empty key pool or unavailable catalog has an explicit state. New locations appear as starting and are not offered as ready destinations until the operation completes.
+- **Manage a location:** owners can change relay, stop, retry or delete subject to activity protection. Administrators can explicitly acknowledge an override and can take ownership. The old tunnel stops before the next starts. Deletion leaves devices registered and unassigned. Retry/start controls are shown when applicable; conflicts and startup failures remain visible.
+- **Claim ownership:** an eligible assigned member can claim without restarting traffic. Claims do not renew an existing owner's tenure. Recent activity, ownership tenure and automatic unused-location cleanup follow the existing control policy.
+- **Revoke a device:** removes peer access immediately while preserving its historical identity and traffic.
 
-## Administration and accounts
+The `Tunnel ready` label reflects completed local setup. It does not claim that a remote Mullvad handshake or working internet exit has been verified. This release routes IPv4 only; configure or disable IPv6 on clients to prevent bypassing the tunnel.
 
-- **Usage:** traffic history, activity totals and per-user/per-device/per-location filters on a separate admin screen. WireGuard transport bytes are distinguished from routed usage. The per-device table includes removed devices, original device IDs and upload/download totals. Its device selector filters the sample rows; chart, date and account/location filters remain illustrative.
-- **Settings:** registered Mullvad keys, cleanup timeout, client endpoint and read-only deployment settings.
-- **Users:** accounts, invitations, roles, disabling and password resets.
-- **My account:** password changes and personal API tokens. Invitation and token secrets appear once in the proposed production flow.
-- **Authentication:** sign-in, invitation acceptance and expired-session screens. Open `?screen=login` or `?screen=invite` directly.
+## Roles and administration
 
-## Visual direction
+Ordinary users see their own devices and permitted operations, all shared location choices, and free-key counts. They can create locations and manage or claim them subject to ownership rules. Other members' device names, keys, credential records and statistics are not exposed.
 
-A traditional application page with a white background, familiar Arial/Helvetica typography, blue navigation links and modest bordered tabs for the selected page. Buttons are neutral gray; the main action has a stronger border and weight. Tables have shaded column headings, consistent spacing and visible row separators. Forms retain deliberate sizing, alignment and keyboard focus outlines. Green is reserved for positive status text; warnings and errors remain distinct.
+Administrators have all device/location controls plus:
 
-The page stays styled and readable without decorative branding, oversized headings, floating dashboard cards, animations or a retro theme. A single compact header holds navigation and account controls. The working area starts at the left margin, headings put their action alongside the title, and the product footer is removed. Repeated page introductions and general notices are omitted; issues and actions appear within the affected row. Device names and locations use ordinary text links rather than a separate column of identical buttons. Statistics use plain summary figures and simple line charts. Technical explanations appear beside the relevant action or inside expandable details. Mobile rows retain their field labels and usable controls.
+- **Statistics:** named device/account/location filters, including removed devices, periods from one day to one year, per-device upload/download totals and throughput at the last refresh. Traffic is attributed at packet time. Historical names and original IDs survive removal; repeated names remain distinguishable by ID.
+- **Settings:** cleanup timeout, public client endpoint, credential pool and read-only deployment/retention details.
+- **Users:** one-use invitations, password-reset links, role changes, enable/disable and invitation revocation. Role/access changes revoke sessions and tokens; the last enabled administrator remains protected.
 
-The prototype controls are collapsed beneath the page under **Design preview · sample data**. Switch account role, light/dark theme or interface state there. Available states include an empty account, no free keys, a location change, failed startup, an expired session and a location where only your devices are active. Switching to a user view returns admin screens to Devices. Direct links to admin screens also respect the preview role.
+The account dropdown opens password and personal API-token settings or signs out. Invitation/reset links carry their one-use secret in the URL fragment, which is not sent to the server as part of the URL. The acceptance page removes the fragment from browser history after reading it. Tokens and invitation secrets appear once; closing refreshes their metadata lists.
 
-## Archival requirements
+## Implementation and security
 
-Traffic history must survive device removal and remain attributable to its original device, account and location. The Usage screen includes a removed-device example and a last-year range. Keep one year of history and run physical cleanup weekly. Removed devices and locations must disappear from operational views while remaining identifiable in retained statistics.
+Go `html/template` escapes account-supplied values. HTMX 2.0.11 is vendored locally, together with its [license](../webui/assets/HTMX-LICENSE); see the [official documentation](https://htmx.org/docs/). A small local script handles native dialogs, relay filtering, clipboard/downloads and ephemeral client keys. Alpine.js was unnecessary for these interactions.
 
-See [archival storage requirements](ARCHIVAL.md) for the agreed behavior, current backend gaps and proposed implementation commits. These are requirements for the next backend work; the prototype does not implement database retention. The current backend still retains only 30 days.
+HTML mutations require a session, matching Origin when supplied, and the session CSRF token. Every action uses the existing account-aware control facade or authentication service; hiding a button does not grant authorization. The JSON API remains available unchanged apart from additive statistics/operation metadata and retention behavior. Screen totals are aggregated in SQLite before joining display metadata, so a year report does not load every five-minute bucket into the web handler.
 
-## Implementation boundary
+Pages are not cached, HTMX history snapshots are disabled, cookies are HttpOnly/SameSite, and a CSP permits local scripts/styles while disabling inline script execution. Polling slows to 15 seconds when idle and uses two seconds for pending work; it pauses while a dialog is open or the document is hidden. Secret completion dialogs refresh their lists after closing, and pending operations keep conflicting controls disabled.
 
-The future production frontend will use Go `html/template`, HTMX navigation/fragments, local CSS and selective Alpine.js for dialog/search state. Assets should be embedded and served locally. This file remains a self-contained fixture viewer. It does not change the working VPN connection logic or introduce production frontend handlers.
+## Verification
 
-Production should use escaped server templates and the existing account-aware control facade, CSRF-protected mutations, adaptive operation polling, disabled pending actions and keyboard/focus handling. The prototype's fixture HTML rendering must not be used for account-supplied values.
+`go test -race ./...`, `go vet ./...` and golangci-lint cover the backend, UI authorization/CSRF/origin/escaping, migrations, retention and encrypted forwarding. There is an optional browser check:
 
-## Screenshots and verification
+```sh
+# Install Playwright/Chromium outside the repository, then expose its modules:
+NODE_PATH=/path/to/node_modules node scripts/check-ui.cjs
+```
 
-- [Desktop devices](frontend-overview.png)
-- [Locations](frontend-locations.png)
-- [Location change](frontend-changing-location.png)
-- [Per-device usage, including removed devices](frontend-device-usage.png)
-- [Dark admin usage](frontend-admin-dark.png)
-- [Mobile devices](frontend-mobile.png)
+The script starts a temporary Go test server with fake gateways and a fresh database, runs the workflows and cleans up. Set `VVPN_UI_SCREENSHOTS=/absolute/output/path` to retain screenshots. Normal `go test` runs skip this serving harness.
 
-Checked in Chromium at desktop and mobile widths across user/admin screens and interface states. Checks cover device-specific dialogs, destination selection, search/filter/no-results behavior, role navigation, native dialog dismissal, page overflow, script errors and unintended network requests. Screenshots reflect this revision. Backend integration remains pending design review.
+Browser checks cover sign-in/out, invitations and resets, ordinary-user permissions, credential upload, key generation/download compatibility, confirmation that the client private key never reaches the server, rename/move, location create/stop/start/delete, statistics and personal tokens. Real Mullvad exit connectivity still needs registered credentials and the [acceptance checks](ACCEPTANCE.md).
+
+Screenshots below show the implemented frontend with isolated test data, not a live Mullvad exit:
+
+- [Administrator devices](frontend-live/admin-devices.png)
+- [User devices](frontend-live/user-devices.png)
+- [Mobile user devices](frontend-live/user-mobile.png)
+- [Settings](frontend-live/settings.png)
+- [Statistics with a removed device](frontend-live/statistics.png)
+- [Sign in](frontend-live/login.png)
+
+The [original proposal](frontend-proposal.html), [four initial directions](DESIGN-DIRECTIONS.md), and [round-two variants](DESIGN-ROUND2.md) remain available as design history.

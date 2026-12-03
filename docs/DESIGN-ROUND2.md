@@ -1,5 +1,7 @@
 # Design round two
 
+Historical design study. Direction B is now implemented; see [current frontend setup and workflows](FRONTEND.md). The retention policy described as pending below is now implemented; see [current archival behavior](ARCHIVAL.md).
+
 [Open the screenshot review](design-round2-review.html), [compare device layouts](design-round2-overview.html), or [try the interactive variants](design-round2.html). The previous rounds remain intact.
 
 ## Feedback applied

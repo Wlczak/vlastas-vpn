@@ -140,11 +140,15 @@ func (r *Recorder) HistoryFor(now time.Time, user, group, device string, days in
 	if err != nil {
 		return nil, err
 	}
+	return readSeries(rows)
+}
+
+func readSeries(rows *sql.Rows) ([]Series, error) {
 	defer func() { _ = rows.Close() }()
 	out := []Series{}
 	for rows.Next() {
 		var s Series
-		if err = rows.Scan(&s.Bucket, &s.UserID, &s.GroupID, &s.DeviceID, &s.DeviceName, &s.Removed, &s.Username, &s.GroupName, &s.Upload, &s.Download); err != nil {
+		if err := rows.Scan(&s.Bucket, &s.UserID, &s.GroupID, &s.DeviceID, &s.DeviceName, &s.Removed, &s.Username, &s.GroupName, &s.Upload, &s.Download); err != nil {
 			return nil, err
 		}
 		out = append(out, s)

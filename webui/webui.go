@@ -465,7 +465,7 @@ func (h *Handler) page(c *gin.Context) {
 		}
 		if err == nil {
 			var stats control.Statistics
-			stats, err = h.access(c).StatisticsFor(p.UserID, p.GroupID, p.DeviceID, p.Days)
+			stats, err = h.access(c).UsageReport(p.UserID, p.GroupID, p.DeviceID, p.Days)
 			p.UploadRate = stats.Live.UploadPerSecond
 			p.DownloadRate = stats.Live.DownloadPerSecond
 			rows := map[string]*UsageRow{}

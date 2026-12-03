@@ -1,37 +1,35 @@
-# Archival storage and device usage — agreed requirements
+# Archival storage and device usage
 
-The statistics must show which device generated traffic, including devices that have since been removed. Historical records must remain useful when devices, accounts or locations are removed, renamed or reassigned. Retain one year of history; run a weekly cleanup to permanently remove expired records.
+Usage remains attributable after a device or location is removed. The backend retains a rolling **365 days** of traffic and performs physical expiry **weekly**, with an overdue cleanup after downtime.
 
-This document records the requirement during frontend design. The database and API changes below are pending implementation.
+## What is retained
 
-## Required behavior
+- `usage_buckets` records device/account/location IDs at packet time, alongside upload/download counters. Moving devices or transferring ownership does not rewrite prior attribution.
+- `resource_history` stores non-secret device and location identities independently of the active configuration tables: original ID, last-known name, owner and minimal address/relay metadata. Removing a resource marks it archived in the same transaction as configuration replacement. It cannot reappear as a live device or tunnel or reserve an address/key.
+- Completed operations have creation/completion timestamps and a resource name. They expire after a year. Legacy operations without timestamps receive a retention starting point when first loaded after upgrading.
+- Accounts remain current configuration, including disabled accounts, so their display names remain resolvable. There is no account hard-delete operation. Active configuration is not aged out just because it is old.
+- Revoked authentication credentials, expired invitation/token hashes, password material and deleted upstream private keys are not historical reporting payloads. Normal authentication expiry/revocation remains in effect.
 
-- Attribute upload/download bytes to stable device, account and location IDs at the time traffic was recorded. Do not recalculate historical ownership or location from current assignments.
-- Show device names and original IDs in history, with a removed/archived label and removal date where applicable. Reusing a name, address or public key must not merge two devices' histories. Preserve the display metadata needed to distinguish historical identities and renames.
-- Removing a device immediately revokes its VPN access and removes it from active lists. Archive its non-secret identity and metadata; keep its retained traffic accessible to administrators. Removal must not cascade-delete usage.
-- Apply the same archival approach to location identities, relevant account display metadata and completed operations. Keep active runtime configuration separate from history. Archived entries must not be loaded as live devices, reconnect tunnels or reserve reusable addresses or keys.
-- Preserve only the metadata needed to explain history. Revoked authentication tokens, invitation secrets, password material and deleted upstream private keys are not historical reporting data and must not be retained as archive payloads.
-- Administrators can filter by device, including removed devices, and by account, location and date range. Show per-device upload, download and total bytes, alongside account totals. Archived devices have historical usage but no live throughput.
+Device IDs are never derived from names, addresses or public keys. Reusing these values on a newly registered device does not merge its history with the removed identity. Renames update the last-known display name; original IDs and packet-time account/location attribution remain stable. This is not a full rename/audit event log.
 
-## Retention and weekly cleanup
+## Reporting
 
-Use a rolling 365-day window for usage, based on the traffic bucket timestamp. Archive metadata and completed-operation records expire 365 days after their archival/completion timestamp, provided no retained usage still needs that identity. Active configuration is not subject to historical expiry. Account and location metadata needed by retained records must remain resolvable until those records expire.
+`GET /api/v1/admin/usage` accepts `days` (1–365, default 30), `user_id`, `group_id` and `device_id`. It returns five-minute series retaining all three attribution IDs, display names and a removed-device flag. Live throughput respects the selected device/account/location filters.
 
-Run an idempotent cleanup once per seven days. Persist the last successful cleanup in SQLite; after downtime, perform one overdue cleanup and resume the weekly cadence. Only record success after the cleanup transaction commits. A failed cleanup must remain eligible for retry.
+The administrator Statistics screen aggregates those values by device/account/location and offers named filters containing archived identities. Expired traffic is excluded by timestamp on every query, independently of when the next physical cleanup runs.
 
-Queries enforce the one-year window independently of cleanup. Expired rows can remain on disk until the next weekly run (up to seven days later), but do not appear in reports. Delete expired usage first, then unreferenced expired archive records. Indexed timestamp queries and bounded batches should keep cleanup from holding long write locks. Checkpoint cleanup must preserve the usage recorder's retry/idempotency guarantees.
+## Weekly cleanup
 
-## Current implementation gaps
+The last successful cleanup is stored in the separate `maintenance` table. Normal maintenance checks whether seven days have elapsed. An overdue startup performs one cleanup when maintenance next runs; a failed cleanup remains due for retry.
 
-- `usage_buckets` already includes device/account/location IDs and has no cascading device foreign key, so deleting a live device does not itself delete its usage buckets.
-- `metrics.Recorder.History` aggregates by account and location, discarding the device dimension in API results. Live statistics also aggregate by account/location.
-- `metrics.Recorder.Flush` deletes usage older than 30 days on every flush. There is no weekly historical cleanup schedule.
-- `storage.Store.Save` replaces active configuration tables. Deleted devices and locations lose their display metadata; archival tables must be independent of that replacement.
-- Settings currently report a 30-day usage retention period. The revised preview's one-year policy is a requirement, not the current runtime behavior.
+Cleanup first expires usage/checkpoints, then archived identities older than a year that no remaining usage references. The recorder protects its in-flight retry checkpoint. The successful schedule update commits with the historical cleanup. Completed operations are pruned through the manager's serialized state path so subsequent snapshot saves cannot resurrect them. Live credentials, devices, accounts, groups and pending operations are preserved.
 
-## Proposed implementation commits
+Expired historical rows may remain on disk until the next weekly run, or until the application resumes after downtime. They do not remain visible in reports. This process deletes expired database rows; it does not claim forensic erasure from old backups or freed SQLite pages.
 
-1. **Archive identities and completed records:** add migrations, independent archive storage and deletion/rename snapshots. Exclude archives from live restore and resource uniqueness constraints. Verify removal revokes access while history remains identifiable across restarts and ID/name/address reuse.
-2. **Expose per-device statistics:** retain the device dimension in historical/live queries, add device/date filters and return archived display metadata. Verify traffic before and after moves or ownership changes remains attributed correctly and totals reconcile with account/location reports.
-3. **Implement one-year retention and weekly cleanup:** remove flush-time 30-day deletion, add durable scheduling and retention reporting, then test cutoff boundaries, restart catch-up, retries and preservation of referenced metadata and live configuration.
-4. **Connect the Usage screen:** wire the device table, removed labels, filters and one-year date range to the real API, including empty-history states after expiry. Cover a complete create/traffic/remove/restart/report/cleanup lifecycle.
+## Upgrading
+
+Schema version 3 adds archive identities, indexes and durable cleanup state. It backfills metadata for currently registered devices and locations before any deletion. Independent history is excluded from active-configuration snapshot replacement.
+
+Previously pruned traffic cannot be recovered. Deleted resources predating the migration may have only their original IDs in surviving usage; reports fall back to those IDs and mark the absent device as removed. Usage flushes every minute and on graceful shutdown; a crash can lose the last unflushed minute.
+
+Tests cover name/address/key reuse with a new identity, retained attribution after removal, one-year query and physical cutoffs, a persisted weekly schedule, restart catch-up and preservation of active metadata. The browser check includes a removed device in statistics.

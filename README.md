@@ -9,7 +9,7 @@ make bootstrap-admin  # First run: create an administrator invitation
 make dev              # Local development with HTTP sessions
 ```
 
-The API listens on `127.0.0.1:8080`, WireGuard on UDP `51821`, and SQLite data lives in `data/state.db`. The first run generates and persists a server private key. No upstream credentials are required to start the API.
+The API listens on `127.0.0.1:8080`, WireGuard on UDP `51821`, and SQLite data lives in `data/state.db`. The first run generates and persists a server private key. No upstream credentials are required to start the web interface or API. Open `http://127.0.0.1:8080`, choose **Use an invitation**, and paste the bootstrap token to create the first administrator. Then sign in.
 
 For deployment, use `make prod` (or `make run`) behind an HTTPS reverse proxy and set `VVPN_PUBLIC_ORIGIN` to the public HTTPS origin. The production profile enforces secure sessions; the development profile explicitly allows HTTP sessions on a loopback listener. Both profiles build `bin/vlastas-vpn` and launch it with graceful signal handling. They use the same configuration and database, so bootstrap with the same environment as the intended launch profile.
 
@@ -24,11 +24,11 @@ Use `make build` to build without launching and `make help` to list targets. Set
 | `VVPN_ALLOW_INSECURE_HTTP` | `false` | Explicit local HTTP development mode; loopback only |
 | `DOWN_PRIVATE_KEY` | generated on first run | Optional initial server identity; must match persisted identity thereafter |
 
-An optional `.env` is loaded without overriding existing environment variables. The API requires authentication. Bootstrap an administrator with `go run . bootstrap-admin`, redeem the invitation, and use a browser session or personal API token. See [account setup and permissions](docs/ACCOUNTS.md). SQLite contains upstream and server private keys; the database is created with mode `0600`. Protect its directory and backups too. Run one backend process per database.
+An optional `.env` is loaded without overriding existing environment variables. The API requires authentication. Bootstrap an administrator with `make bootstrap-admin`, redeem the invitation in the browser, and use a session or personal API token. See [account setup and permissions](docs/ACCOUNTS.md). SQLite contains upstream and server private keys; the database is created with mode `0600`. Protect its directory and backups too. Run one backend process per database.
 
 ## Configure at runtime
 
-Use the API to upload two **already registered** Mullvad WireGuard credentials, create groups (for example Brazil and Australia), then register client public keys in those groups. Each credential is assigned exclusively to one group. Ordinary users receive an available credential automatically; only admins manage the credential pool. Private keys are accepted on creation but never returned by the API.
+Use **Settings → Mullvad keys** (or the API) to upload two **already registered** Mullvad WireGuard credentials, create locations (for example Brazil and Australia), then register client public keys in those groups. Each credential is assigned exclusively to one group. Ordinary users receive an available credential automatically; only admins manage the credential pool. Private keys are accepted on creation but never returned by the API.
 
 See [API reference](docs/API.md) for request formats and [live acceptance checks](docs/ACCEPTANCE.md) for verification. The machine-readable specification is [OpenAPI](docs/openapi.json).
 
@@ -73,7 +73,7 @@ SQLite records requested configuration separately from runtime status. A restart
 3. Find the active relay matching the old upstream key/address in `GET /api/v1/locations`, then create a group with its hostname and the uploaded credential ID.
 4. Register `DOWN_CLIENT_PUBLIC_KEY` as a device with address `10.1.0.2` in that group. Existing client configuration can then keep its key, address, and server endpoint.
 
-Legacy `UP_*` and `DOWN_CLIENT_PUBLIC_KEY` variables are no longer applied automatically. The original `vpn.StartVpn` function remains available as a reference connection path. The web dashboard is not enabled in this step.
+Legacy `UP_*` and `DOWN_CLIENT_PUBLIC_KEY` variables are no longer applied automatically. The original `vpn.StartVpn` function remains available as a reference connection path. The grouped workspace frontend is served with the backend; see [frontend setup and workflows](docs/FRONTEND.md).
 
 ## Development
 
@@ -83,4 +83,4 @@ go test -race ./...
 go vet ./...
 ```
 
-Automated tests use fake gateways and isolated networking fixtures; real Mullvad connectivity requires registered credentials. The production frontend remains pending design review; open the [interactive static proposal](docs/frontend-proposal.html) and its [review notes/screenshots](docs/FRONTEND.md). No native client or Mullvad account-registration integration is included. The Android project remains on hold: [vlastas-vpn-android](https://github.com/Wlczak/vlastas-vpn-android).
+Automated tests use fake gateways and isolated networking fixtures; real Mullvad connectivity requires registered credentials. The frontend is embedded in the Go binary and needs no Node build or CDN. See [setup, workflows, screenshots and browser verification](docs/FRONTEND.md). Administrator statistics retain per-device history, including removed devices, for one year with weekly expiry; see [archival behavior](docs/ARCHIVAL.md). No native client or Mullvad account-registration integration is included. The Android project remains on hold: [vlastas-vpn-android](https://github.com/Wlczak/vlastas-vpn-android).

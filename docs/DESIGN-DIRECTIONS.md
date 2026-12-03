@@ -1,5 +1,7 @@
 # Four interface directions
 
+Historical design study. Direction B is now implemented; see [current frontend setup and workflows](FRONTEND.md). The retention policy described as pending below is now implemented; see [current archival behavior](ARCHIVAL.md).
+
 The latest feedback is explored in [round two](DESIGN-ROUND2.md), with [four multi-screen review sheets](design-round2-review.html) and [interactive variants](design-round2.html).
 
 Open [the comparison page](design-directions-comparison.html), then open a direction at full size. The [interactive preview](design-directions.html) also has a direction switcher at the top. These studies leave the previous proposal unchanged.

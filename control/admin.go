@@ -87,6 +87,14 @@ func (a *Access) Statistics(user, group string) (Statistics, error) {
 	return a.StatisticsFor(user, group, "", 30)
 }
 func (a *Access) StatisticsFor(user, group, device string, days int) (Statistics, error) {
+	return a.statistics(user, group, device, days, false)
+}
+
+// UsageReport aggregates in SQLite rather than materializing a year of buckets.
+func (a *Access) UsageReport(user, group, device string, days int) (Statistics, error) {
+	return a.statistics(user, group, device, days, true)
+}
+func (a *Access) statistics(user, group, device string, days int, aggregate bool) (Statistics, error) {
 	if days < 1 || days > metrics.RetentionDays {
 		return Statistics{}, bad(400, "history range must be 1–365 days")
 	}
@@ -99,7 +107,12 @@ func (a *Access) StatisticsFor(user, group, device string, days int) (Statistics
 	if m.usage == nil {
 		return Statistics{}, bad(503, "usage repository unavailable")
 	}
-	history, err := m.usage.HistoryFor(m.now(), user, group, device, days)
+	var history []metrics.Series
+	if aggregate {
+		history, err = m.usage.SummaryFor(m.now(), user, group, device, days)
+	} else {
+		history, err = m.usage.HistoryFor(m.now(), user, group, device, days)
+	}
 	if err != nil {
 		return Statistics{}, bad(503, "usage history unavailable")
 	}

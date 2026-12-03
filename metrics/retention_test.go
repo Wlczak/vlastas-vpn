@@ -32,6 +32,10 @@ func TestArchivedDeviceIdentityAndWeeklyRetention(t *testing.T) {
 	if err != nil || len(got) != 2 || !got[0].Removed || got[0].DeviceName != "Old laptop" {
 		t.Fatalf("archive %+v %v", got, err)
 	}
+	summary, e := r.SummaryFor(now, "alice", "", "original", 365)
+	if e != nil || len(summary) != 1 || summary[0].Upload != 121 || !summary[0].Removed {
+		t.Fatalf("aggregated report %+v %v", summary, e)
+	}
 	var n int
 	if err = store.Database().QueryRow("SELECT count(*) FROM usage_buckets").Scan(&n); err != nil || n != 3 {
 		t.Fatal("flush deleted old rows", err)

@@ -25,7 +25,7 @@ Base path: `/api/v1`. Requests and responses use JSON with snake_case fields. ID
 | PATCH | `/devices/{id}` | `{name}` → rename a permitted device (`204`) |
 | GET | `/credential-pool` | Available/total credential counts; no credential records |
 | GET/PATCH | `/admin/settings` | Read configuration / update `cleanup_timeout`, `public_endpoint` |
-| GET | `/admin/usage` | 30-day history and current throughput/activity; admin only |
+| GET | `/admin/usage` | Per-device history (1–365 days; default 30) and filtered throughput/activity; admin only |
 | GET | `/operations` | Operation history |
 | GET | `/operations/{id}` | Current operation progress |
 
@@ -33,11 +33,17 @@ A credential address is the IPv4 address assigned to an already registered Mullv
 
 Device addresses, when omitted, allocate the first free address in `10.1.0.2..254`. Public keys and addresses must be unique. Group moves keep the address and endpoint unchanged. Device creation is refused while its group is transitioning. Moves require a running destination group and serialize against transitions on either involved group.
 
-Groups include `upstream` byte counters and an optional `last_handshake` timestamp for the real gateway. Groups expose `location` (requested hostname), `applied_location` (currently installed hostname), `enabled`, `phase`, and any `error`. Saving a request is not a successful gateway startup. `connected` describes local setup; verify a handshake and actual exit separately.
+Groups include `upstream` byte counters and an optional `last_handshake` timestamp for the real gateway. Groups expose `location` (requested hostname), `applied_location` (currently installed hostname), `enabled`, `phase`, and any `error`. `pending` flags a conflicting operation; `pending_phase` reports a group-wide transition while `phase` describes the installed runtime. Saving a request is not a successful gateway startup. `connected` describes local setup; verify a handshake and actual exit separately.
 
-Operations expose `id`, `kind`, `group_id`, optional `device_id`, `target`, `phase`, `deadline`, `remaining_flows`, and `error`. Terminal phases are `completed` and `failed`; poll the URL in the response `Location` header. During a location drain, the old hostname remains applied until stopped. There is never a second active location in the same group.
+Operations expose `id`, `kind`, `group_id`, optional `device_id`, `target`, `phase`, `deadline`, `remaining_flows`, `error`, `created_at`, optional `finished_at`, and `resource_name`. Terminal phases are `completed` and `failed`; poll the URL in the response `Location` header. During a location drain, the old hostname remains applied until stopped. There is never a second active location in the same group.
 
 A device move leaves its current `group_id` unchanged during the drain; the operation's `target` holds the requested destination. A stop disables restart restoration. Revocation is immediate, even during draining. Deleting a connection detaches its devices after draining; active devices owned by other users block deletion unless an admin explicitly forces it. Deleting an assigned credential returns a conflict.
+
+## Usage and archival history
+
+`GET /admin/usage` accepts optional `user_id`, `group_id`, `device_id`, and `days` (1–365, default 30). History retains five-minute bucket attribution to all three IDs. Entries include `device_name`, `username`, `group_name` and a `removed` device flag, with upload/download byte counts. Live throughput uses the same ID filters. Upload is client to upstream; download is upstream to client. Routed IPv4 bytes exclude WireGuard overhead.
+
+Device and location removal does not cascade-delete usage or its display identity. Reports enforce the requested period within a one-year maximum; weekly cleanup deletes expired history. Names can change or be reused, so original IDs remain the reporting identity. See [archival storage behavior](ARCHIVAL.md).
 
 ## Account endpoints
 
