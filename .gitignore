@@ -8,6 +8,7 @@ docs/swagger.json
 docs/swagger.yaml
 
 data/
+/bin/
 *.db
 *.db-journal
 *.db-wal

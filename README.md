@@ -5,10 +5,15 @@ A Go backend that routes devices through independently selected Mullvad location
 ## Run
 
 ```sh
-go run .
+make bootstrap-admin  # First run: create an administrator invitation
+make dev              # Local development with HTTP sessions
 ```
 
 The API listens on `127.0.0.1:8080`, WireGuard on UDP `51821`, and SQLite data lives in `data/state.db`. The first run generates and persists a server private key. No upstream credentials are required to start the API.
+
+For deployment, use `make prod` (or `make run`) behind an HTTPS reverse proxy and set `VVPN_PUBLIC_ORIGIN` to the public HTTPS origin. The production profile enforces secure sessions; the development profile explicitly allows HTTP sessions on a loopback listener. Both profiles build `bin/vlastas-vpn` and launch it with graceful signal handling. They use the same configuration and database, so bootstrap with the same environment as the intended launch profile.
+
+Use `make build` to build without launching and `make help` to list targets. Set configuration in `.env`, exported environment variables, or on the command line, for example `make dev VVPN_API_ADDR=127.0.0.1:8081 VVPN_WG_PORT=51822`. Override `GO` or `BIN` to select the Go command or binary path. Go 1.26.11 or newer and Make are required; `go run .` remains available for direct execution.
 
 | Environment variable | Default | Purpose |
 | --- | --- | --- |
