@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/netip"
 	"os"
+	"sync"
 	"syscall"
 
 	"golang.zx2c4.com/wireguard/tun"
@@ -36,6 +37,8 @@ type netTun struct {
 	incoming chan *buffer.View
 	mtu      int
 	nic      tcpip.NICID
+	done     chan struct{}
+	once     sync.Once
 }
 
 func New() *Router {
@@ -46,7 +49,7 @@ func (r *Router) CreateInterface(id tcpip.NICID, addr netip.Addr, prefix, mtu in
 		return nil, fmt.Errorf("invalid address or prefix")
 	}
 	e := channel.New(1024, uint32(mtu), "")
-	n := &netTun{ep: e, stack: r.Stack, events: make(chan tun.Event, 1), incoming: make(chan *buffer.View, 64), mtu: mtu, nic: id}
+	n := &netTun{ep: e, stack: r.Stack, events: make(chan tun.Event, 1), incoming: make(chan *buffer.View, 64), mtu: mtu, nic: id, done: make(chan struct{})}
 	n.notify = e.AddNotify(n)
 	if err := r.Stack.CreateNIC(id, e); err != nil {
 		return nil, fmt.Errorf("CreateNIC: %v", err)
@@ -146,10 +149,13 @@ func (t *netTun) Name() (string, error)    { return fmt.Sprintf("router-%d", t.n
 func (t *netTun) File() *os.File           { return nil }
 func (t *netTun) Events() <-chan tun.Event { return t.events }
 func (t *netTun) Read(b [][]byte, s []int, o int) (int, error) {
-	v, ok := <-t.incoming
-	if !ok {
+	var v *buffer.View
+	select {
+	case <-t.done:
 		return 0, os.ErrClosed
+	case v = <-t.incoming:
 	}
+	defer v.Release()
 	n, e := v.Read(b[0][o:])
 	if e != nil {
 		return 0, e
@@ -158,6 +164,11 @@ func (t *netTun) Read(b [][]byte, s []int, o int) (int, error) {
 	return 1, nil
 }
 func (t *netTun) Write(bs [][]byte, o int) (int, error) {
+	select {
+	case <-t.done:
+		return 0, os.ErrClosed
+	default:
+	}
 	for _, b := range bs {
 		b = b[o:]
 		if len(b) == 0 {
@@ -173,27 +184,36 @@ func (t *netTun) Write(bs [][]byte, o int) (int, error) {
 			p.DecRef()
 			return 0, syscall.EAFNOSUPPORT
 		}
+		p.DecRef()
 	}
 	return len(bs), nil
 }
 func (t *netTun) WriteNotify() {
-	p := t.ep.Read()
-	if p == nil {
-		return
-	}
-	v := p.ToView()
-	p.DecRef()
-	data := make([]byte, v.Size())
-	if _, err := v.Read(data); err == nil {
-		t.incoming <- buffer.NewViewWithData(data)
+	for {
+		p := t.ep.Read()
+		if p == nil {
+			return
+		}
+		v := p.ToView()
+		p.DecRef()
+		select {
+		case <-t.done:
+			v.Release()
+			return
+		case t.incoming <- v:
+		default:
+			v.Release()
+		}
 	}
 }
 func (t *netTun) Close() error {
-	t.stack.RemoveNIC(t.nic)
-	t.ep.RemoveNotify(t.notify)
-	t.ep.Close()
-	close(t.events)
-	close(t.incoming)
+	t.once.Do(func() {
+		close(t.done)
+		t.ep.RemoveNotify(t.notify)
+		t.ep.Close()
+		t.stack.RemoveNIC(t.nic)
+		close(t.events)
+	})
 	return nil
 }
 func (t *netTun) MTU() (int, error) { return t.mtu, nil }
