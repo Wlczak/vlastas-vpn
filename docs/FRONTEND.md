@@ -1,5 +1,7 @@
 # Frontend proposal — review before implementation
 
+The latest feedback is explored in [round two](DESIGN-ROUND2.md), with [four multi-screen review sheets](design-round2-review.html) and [interactive variants](design-round2.html).
+
 Four alternative layouts are now available: [compare the directions](design-directions-comparison.html), [try the previews](design-directions.html), or read the [comparison notes](DESIGN-DIRECTIONS.md). The proposal below is preserved while a direction is chosen.
 
 Open [the standalone proposal](frontend-proposal.html) in a browser. It works from a local file, requires no installation and makes no network requests. Every account, graph, key and connection shown is sample data. Actions demonstrate a proposed flow; they do not operate the backend or generate credentials.

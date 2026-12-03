@@ -1,5 +1,7 @@
 # Four interface directions
 
+The latest feedback is explored in [round two](DESIGN-ROUND2.md), with [four multi-screen review sheets](design-round2-review.html) and [interactive variants](design-round2.html).
+
 Open [the comparison page](design-directions-comparison.html), then open a direction at full size. The [interactive preview](design-directions.html) also has a direction switcher at the top. These studies leave the previous proposal unchanged.
 
 Each direction uses the same administrator fixture: six registered devices, Brazil and Australia, one unassigned device and one archived device. Live devices account for 188 GB and the removed device for 18 GB over the illustrative last 30 days. Historical totals are 206 GB. The point of comparison is organisation, visual density and typography rather than different data or functionality.
