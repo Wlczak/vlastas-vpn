@@ -15,6 +15,7 @@ import (
 
 type assignment struct {
 	ID, Group string
+	epoch     uint64
 	draining  bool
 }
 type route struct {
@@ -22,30 +23,47 @@ type route struct {
 	gateway    vpn.PacketGateway
 	draining   bool
 }
+type queued struct {
+	bytes      []byte
+	group      string
+	generation uint64
+	ip         netip.Addr
+	epoch      uint64
+}
 type Dispatcher struct {
+	flows      map[flowKey]*flow
+	lastExpire time.Time
 	mu         sync.Mutex
 	devices    map[netip.Addr]assignment
 	groups     map[string]route
 	generation uint64
 	fragments  reassembly
-	output     chan []byte
+	output     chan queued
 	done       chan struct{}
 	events     chan tun.Event
 	once       sync.Once
 	now        func() time.Time
 }
 
-func New() *Dispatcher {
-	d := &Dispatcher{devices: map[netip.Addr]assignment{}, groups: map[string]route{}, output: make(chan []byte, 256), done: make(chan struct{}), events: make(chan tun.Event, 1), now: time.Now}
+func New() *Dispatcher { return NewWithClock(time.Now) }
+func NewWithClock(now func() time.Time) *Dispatcher {
+	d := &Dispatcher{flows: map[flowKey]*flow{}, devices: map[netip.Addr]assignment{}, groups: map[string]route{}, output: make(chan queued, 256), done: make(chan struct{}), events: make(chan tun.Event, 1), now: now}
 	d.events <- tun.EventUp
 	return d
 }
 func (d *Dispatcher) Assign(id, group string, ip netip.Addr) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.devices[ip] = assignment{ID: id, Group: group}
+	d.forget(ip)
+	d.generation++
+	d.devices[ip] = assignment{ID: id, Group: group, epoch: d.generation}
 }
-func (d *Dispatcher) Revoke(ip netip.Addr) { d.mu.Lock(); defer d.mu.Unlock(); delete(d.devices, ip) }
+func (d *Dispatcher) Revoke(ip netip.Addr) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.forget(ip)
+	delete(d.devices, ip)
+}
 func (d *Dispatcher) Generation() uint64 {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -57,7 +75,21 @@ func (d *Dispatcher) Attach(id string, generation uint64, g vpn.PacketGateway) {
 	defer d.mu.Unlock()
 	d.groups[id] = route{generation: generation, gateway: g}
 }
-func (d *Dispatcher) Detach(id string) { d.mu.Lock(); defer d.mu.Unlock(); delete(d.groups, id) }
+func (d *Dispatcher) Detach(id string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	delete(d.groups, id)
+	for k, f := range d.flows {
+		if f.group == id {
+			delete(d.flows, k)
+		}
+	}
+	for ip, a := range d.devices {
+		if a.Group == id {
+			d.forget(ip)
+		}
+	}
+}
 func (d *Dispatcher) Forward(b []byte) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -78,6 +110,9 @@ func (d *Dispatcher) Forward(b []byte) {
 		return
 	}
 	if netip.MustParsePrefix("10.1.0.0/24").Contains(p.dst) {
+		return
+	}
+	if !d.admit(p, a, g) {
 		return
 	}
 	_ = g.gateway.Send(b)
@@ -101,10 +136,13 @@ func (d *Dispatcher) Receive(group string, generation uint64, b []byte) {
 	if !ok || a.Group != group {
 		return
 	}
+	if !d.reply(p, group, generation) {
+		return
+	}
 	select {
 	case <-d.done:
 		return
-	case d.output <- append([]byte(nil), b...):
+	case d.output <- queued{append([]byte(nil), b...), group, generation, p.dst, a.epoch}:
 	default:
 	}
 }
@@ -114,15 +152,25 @@ func (d *Dispatcher) MTU() (int, error)        { return 1420, nil }
 func (d *Dispatcher) BatchSize() int           { return 1 }
 func (d *Dispatcher) Events() <-chan tun.Event { return d.events }
 func (d *Dispatcher) Read(bufs [][]byte, sizes []int, offset int) (int, error) {
-	select {
-	case <-d.done:
-		return 0, os.ErrClosed
-	case p := <-d.output:
-		if len(bufs) == 0 || len(sizes) == 0 || offset < 0 || len(bufs[0])-offset < len(p) {
-			return 0, io.ErrShortBuffer
+	for {
+		select {
+		case <-d.done:
+			return 0, os.ErrClosed
+		case p := <-d.output:
+			d.mu.Lock()
+			g, ok := d.groups[p.group]
+			a, exists := d.devices[p.ip]
+			valid := ok && exists && g.generation == p.generation && a.Group == p.group && a.epoch == p.epoch
+			d.mu.Unlock()
+			if !valid {
+				continue
+			}
+			if len(bufs) == 0 || len(sizes) == 0 || offset < 0 || len(bufs[0])-offset < len(p.bytes) {
+				return 0, io.ErrShortBuffer
+			}
+			sizes[0] = copy(bufs[0][offset:], p.bytes)
+			return 1, nil
 		}
-		sizes[0] = copy(bufs[0][offset:], p)
-		return 1, nil
 	}
 }
 func (d *Dispatcher) Write(bufs [][]byte, offset int) (int, error) {

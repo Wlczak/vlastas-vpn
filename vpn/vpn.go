@@ -74,11 +74,13 @@ func StartVpn(config VpnConfig) (gateway *VpnGateway, resultErr error) {
 		return nil, err
 	}
 
+	g.router.Up = up
 	down, err := router.CreateInterface(2, netip.MustParseAddr("10.1.0.1"), 24, 1420, false)
 	if err != nil {
 		return nil, err
 	}
 
+	g.router.Down = down
 	if err := router.EnableForwarding(); err != nil {
 		return nil, err
 	}
