@@ -13,7 +13,7 @@ This revision follows the request for a friendly, utilitarian interface with les
 
 ## Administration and accounts
 
-- **Usage:** traffic history, activity totals and per-user/per-location filters on a separate admin screen. WireGuard transport bytes are distinguished from routed usage. Chart and filter values are illustrative.
+- **Usage:** traffic history, activity totals and per-user/per-device/per-location filters on a separate admin screen. WireGuard transport bytes are distinguished from routed usage. The per-device table includes removed devices, original device IDs and upload/download totals. Its device selector filters the sample rows; chart, date and account/location filters remain illustrative.
 - **Settings:** registered Mullvad keys, cleanup timeout, client endpoint and read-only deployment settings.
 - **Users:** accounts, invitations, roles, disabling and password resets.
 - **My account:** password changes and personal API tokens. Invitation and token secrets appear once in the proposed production flow.
@@ -24,6 +24,12 @@ This revision follows the request for a friendly, utilitarian interface with les
 System fonts, a neutral background, simple borders, small corner radii and ordinary buttons. Green is used for the main action and positive status text. Warnings use text and a restrained warning background. There are no decorative icons, avatars, floating dashboard cards, promotional headings or welcome dashboard. Technical explanations appear beside the relevant action or inside expandable details.
 
 The prototype controls are collapsed beneath the page under **Prototype options**. Switch account role, light/dark theme or interface state there. Available states include an empty account, no free keys, a location change, failed startup, an expired session and a location where only your devices are active. Switching to a user view returns admin screens to Devices. Direct links to admin screens also respect the preview role.
+
+## Archival requirements
+
+Traffic history must survive device removal and remain attributable to its original device, account and location. The Usage screen includes a removed-device example and a last-year range. Keep one year of history and run physical cleanup weekly. Removed devices and locations must disappear from operational views while remaining identifiable in retained statistics.
+
+See [archival storage requirements](ARCHIVAL.md) for the agreed behavior, current backend gaps and proposed implementation commits. These are requirements for the next backend work; the prototype does not implement database retention. The current backend still retains only 30 days.
 
 ## Implementation boundary
 
@@ -36,6 +42,7 @@ Production should use escaped server templates and the existing account-aware co
 - [Desktop devices](frontend-overview.png)
 - [Locations](frontend-locations.png)
 - [Location change](frontend-changing-location.png)
+- [Per-device usage, including removed devices](frontend-device-usage.png)
 - [Dark admin usage](frontend-admin-dark.png)
 - [Mobile devices](frontend-mobile.png)
 
