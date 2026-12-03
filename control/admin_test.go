@@ -17,7 +17,7 @@ func TestSettingsAndUsageAreAdminOnly(t *testing.T) {
 	}
 	duration := "20m"
 	v, err := root.UpdateSettings(&duration, &endpoint)
-	if err != nil || v.PublicEndpoint != endpoint || v.RetentionDays != 30 {
+	if err != nil || v.PublicEndpoint != endpoint || v.RetentionDays != 365 {
 		t.Fatal(err)
 	}
 	if _, err = root.CreateCredential("key", key(1), "10.64.0.2", 0); err != nil {

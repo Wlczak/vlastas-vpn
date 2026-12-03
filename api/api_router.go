@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/Wlczak/vlastas-vpn/auth"
 	"github.com/Wlczak/vlastas-vpn/control"
@@ -310,7 +311,16 @@ func SetupApiRouter(r *gin.RouterGroup, m *control.Manager, accounts *auth.Servi
 		c.JSON(200, v)
 	})
 	r.GET("/admin/usage", func(c *gin.Context) {
-		v, err := access(c, m).Statistics(c.Query("user_id"), c.Query("group_id"))
+		days := 30
+		if raw := c.Query("days"); raw != "" {
+			n, e := strconv.Atoi(raw)
+			if e != nil {
+				failure(c, &control.Error{Code: 400, Message: "invalid days"})
+				return
+			}
+			days = n
+		}
+		v, err := access(c, m).StatisticsFor(c.Query("user_id"), c.Query("group_id"), c.Query("device_id"), days)
 		if err != nil {
 			failure(c, err)
 			return

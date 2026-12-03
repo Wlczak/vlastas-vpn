@@ -41,16 +41,18 @@ type Device struct {
 	GroupID   string `json:"group_id"`
 }
 type Operation struct {
-	ActorID   string    `json:"actor_id,omitempty"`
-	ID        string    `json:"id"`
-	Kind      string    `json:"kind"`
-	GroupID   string    `json:"group_id,omitempty"`
-	DeviceID  string    `json:"device_id,omitempty"`
-	Phase     string    `json:"phase"`
-	Error     string    `json:"error,omitempty"`
-	Target    string    `json:"target,omitempty"`
-	Deadline  time.Time `json:"deadline,omitzero"`
-	Remaining int       `json:"remaining_flows"`
+	CreatedAt  time.Time `json:"created_at"`
+	FinishedAt time.Time `json:"finished_at,omitzero"`
+	ActorID    string    `json:"actor_id,omitempty"`
+	ID         string    `json:"id"`
+	Kind       string    `json:"kind"`
+	GroupID    string    `json:"group_id,omitempty"`
+	DeviceID   string    `json:"device_id,omitempty"`
+	Phase      string    `json:"phase"`
+	Error      string    `json:"error,omitempty"`
+	Target     string    `json:"target,omitempty"`
+	Deadline   time.Time `json:"deadline,omitzero"`
+	Remaining  int       `json:"remaining_flows"`
 }
 type Snapshot struct {
 	Credentials []Credential
@@ -98,7 +100,7 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version > 2 {
+	if version > 3 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	_, err := s.db.Exec(`
@@ -127,6 +129,26 @@ func (s *Store) migrate() error {
  CREATE TABLE usage_buckets(bucket INTEGER NOT NULL, device_id TEXT NOT NULL, user_id TEXT NOT NULL, group_id TEXT NOT NULL, upload INTEGER NOT NULL, download INTEGER NOT NULL, PRIMARY KEY(bucket,device_id,user_id,group_id));
  CREATE TABLE usage_checkpoints(epoch TEXT NOT NULL, counter TEXT NOT NULL, upload INTEGER NOT NULL, download INTEGER NOT NULL, PRIMARY KEY(epoch,counter));
  PRAGMA user_version=2;`)
+		if e != nil {
+			return e
+		}
+		if e = tx.Commit(); e != nil {
+			return e
+		}
+	}
+	if version < 3 {
+		tx, e := s.db.Begin()
+		if e != nil {
+			return e
+		}
+		defer func() { _ = tx.Rollback() }()
+		_, e = tx.Exec(`CREATE TABLE resource_history(kind TEXT NOT NULL,id TEXT NOT NULL,name TEXT NOT NULL,owner_id TEXT NOT NULL,details TEXT NOT NULL,archived_at INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(kind,id));
+ CREATE INDEX resource_history_expiry ON resource_history(archived_at);
+ CREATE INDEX usage_expiry ON usage_buckets(bucket);
+ CREATE TABLE maintenance(key TEXT PRIMARY KEY,value INTEGER NOT NULL);
+ INSERT INTO resource_history(kind,id,name,owner_id,details) SELECT 'device',id,COALESCE(json_extract(payload,'$.name'),id),COALESCE(json_extract(payload,'$.owner_id'),''),json_object('address',address) FROM devices;
+ INSERT INTO resource_history(kind,id,name,owner_id,details) SELECT 'group',id,COALESCE(json_extract(payload,'$.name'),id),COALESCE(json_extract(payload,'$.owner_id'),''),json_object('location',json_extract(payload,'$.location')) FROM groups_config;
+ PRAGMA user_version=3;`)
 		if e != nil {
 			return e
 		}
@@ -216,17 +238,27 @@ func (s *Store) Save(v Snapshot) error {
 		}
 	}
 	encode := func(v any) string { b, _ := json.Marshal(v); return string(b) }
+	history := func(kind, id, name, owner string, details any) error {
+		_, e := tx.Exec(`INSERT INTO resource_history(kind,id,name,owner_id,details,archived_at) VALUES(?,?,?,?,?,0) ON CONFLICT(kind,id) DO UPDATE SET name=excluded.name,owner_id=excluded.owner_id,details=excluded.details,archived_at=0`, kind, id, name, owner, encode(details))
+		return e
+	}
 	for _, c := range v.Credentials {
 		if _, err = tx.Exec("INSERT INTO credentials VALUES(?,?,?)", c.ID, c.PrivateKey, encode(c)); err != nil {
 			return err
 		}
 	}
 	for _, g := range v.Groups {
+		if err = history("group", g.ID, g.Name, g.OwnerID, map[string]string{"location": g.Location}); err != nil {
+			return err
+		}
 		if _, err = tx.Exec("INSERT INTO groups_config VALUES(?,?,?)", g.ID, g.CredentialID, encode(g)); err != nil {
 			return err
 		}
 	}
 	for _, d := range v.Devices {
+		if err = history("device", d.ID, d.Name, d.OwnerID, map[string]string{"address": d.Address}); err != nil {
+			return err
+		}
 		if _, err = tx.Exec("INSERT INTO devices VALUES(?,?,?,?,?)", d.ID, d.PublicKey, d.Address, nullable(d.GroupID), encode(d)); err != nil {
 			return err
 		}
@@ -238,6 +270,11 @@ func (s *Store) Save(v Snapshot) error {
 	}
 	for k, val := range v.Settings {
 		if _, err = tx.Exec("INSERT INTO settings VALUES(?,?)", k, val); err != nil {
+			return err
+		}
+	}
+	for kind, table := range map[string]string{"device": "devices", "group": "groups_config"} {
+		if _, err = tx.Exec("UPDATE resource_history SET archived_at=? WHERE kind=? AND archived_at=0 AND id NOT IN (SELECT id FROM "+table+")", time.Now().Unix(), kind); err != nil {
 			return err
 		}
 	}

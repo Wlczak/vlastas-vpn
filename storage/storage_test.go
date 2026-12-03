@@ -114,7 +114,7 @@ func TestVersionOneMigrationPreservesConfiguration(t *testing.T) {
 		t.Fatal("migration did not permit unassigned devices", err)
 	}
 	var version int
-	if err = s.Database().QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 2 {
+	if err = s.Database().QueryRow("PRAGMA user_version").Scan(&version); err != nil || version != 3 {
 		t.Fatal("schema version")
 	}
 }

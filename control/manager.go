@@ -126,7 +126,7 @@ func New(repo Repository, catalog Catalog, d *routing.Dispatcher, peers routing.
 			m.s.Operations = append(m.s.Operations, storage.Operation{ID: id(), Kind: "start", GroupID: g.ID, Phase: "starting"})
 		}
 	}
-	if err = repo.Save(m.s); err != nil {
+	if err = m.commit(m.s); err != nil {
 		return nil, err
 	}
 	for _, dev := range m.s.Devices {
@@ -147,6 +147,15 @@ func New(repo Repository, catalog Catalog, d *routing.Dispatcher, peers routing.
 }
 func pending(o storage.Operation) bool { return o.Phase != "completed" && o.Phase != "failed" }
 func (m *Manager) commit(s storage.Snapshot) error {
+	for i := range s.Operations {
+		o := &s.Operations[i]
+		if o.CreatedAt.IsZero() {
+			o.CreatedAt = m.now()
+		}
+		if !pending(*o) && o.FinishedAt.IsZero() {
+			o.FinishedAt = m.now()
+		}
+	}
 	if err := m.repo.Save(s); err != nil {
 		return bad(503, "configuration could not be persisted")
 	}

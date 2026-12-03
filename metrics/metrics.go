@@ -15,14 +15,22 @@ type Live struct {
 	UploadPerSecond   float64 `json:"upload_per_second"`
 	DownloadPerSecond float64 `json:"download_per_second"`
 }
+
+const RetentionDays = 365
+
 type Series struct {
-	Bucket   int64  `json:"bucket"`
-	UserID   string `json:"user_id"`
-	GroupID  string `json:"group_id"`
-	Upload   uint64 `json:"upload"`
-	Download uint64 `json:"download"`
+	DeviceID   string `json:"device_id"`
+	DeviceName string `json:"device_name"`
+	Removed    bool   `json:"removed"`
+	Username   string `json:"username"`
+	GroupName  string `json:"group_name"`
+	Bucket     int64  `json:"bucket"`
+	UserID     string `json:"user_id"`
+	GroupID    string `json:"group_id"`
+	Upload     uint64 `json:"upload"`
+	Download   uint64 `json:"download"`
 }
-type pair struct{ user, group string }
+type pair struct{ user, group, device string }
 type Recorder struct {
 	byPair   map[pair]Live
 	inflight []routing.Usage
@@ -44,7 +52,7 @@ func (r *Recorder) Observe(samples []routing.Usage, now time.Time) {
 	for _, s := range samples {
 		up += s.Upload
 		down += s.Download
-		key := pair{s.UserID, s.GroupID}
+		key := pair{s.UserID, s.GroupID, s.DeviceID}
 		value := pairs[key]
 		value.UploadPerSecond += float64(s.Upload)
 		value.DownloadPerSecond += float64(s.Download)
@@ -99,13 +107,6 @@ func (r *Recorder) Flush(now time.Time) error {
 			}
 		}
 	}
-	cutoff := now.Add(-30 * 24 * time.Hour).Unix()
-	if _, err = tx.Exec("DELETE FROM usage_buckets WHERE bucket<?", cutoff); err != nil {
-		return err
-	}
-	if _, err = tx.Exec("DELETE FROM usage_checkpoints WHERE CAST(epoch AS INTEGER)<?", cutoff); err != nil {
-		return err
-	}
 	if err = tx.Commit(); err != nil {
 		return err
 	}
@@ -114,17 +115,27 @@ func (r *Recorder) Flush(now time.Time) error {
 	return nil
 }
 func (r *Recorder) History(now time.Time, user, group string) ([]Series, error) {
-	query := "SELECT bucket,user_id,group_id,SUM(upload),SUM(download) FROM usage_buckets WHERE bucket>=?"
-	args := []any{now.Add(-30 * 24 * time.Hour).Unix()}
+	return r.HistoryFor(now, user, group, "", 30)
+}
+func (r *Recorder) HistoryFor(now time.Time, user, group, device string, days int) ([]Series, error) {
+	query := `SELECT b.bucket,b.user_id,b.group_id,b.device_id,COALESCE(d.name,b.device_id),COALESCE(d.archived_at,0)>0,COALESCE(a.username,b.user_id),COALESCE(g.name,b.group_id),SUM(b.upload),SUM(b.download) FROM usage_buckets b LEFT JOIN resource_history d ON d.kind='device' AND d.id=b.device_id LEFT JOIN resource_history g ON g.kind='group' AND g.id=b.group_id LEFT JOIN accounts a ON a.id=b.user_id WHERE b.bucket>=? AND b.bucket<=?`
+	if days < 1 || days > RetentionDays {
+		days = 30
+	}
+	args := []any{now.Add(-time.Duration(days) * 24 * time.Hour).Unix(), now.Unix()}
 	if user != "" {
-		query += " AND user_id=?"
+		query += " AND b.user_id=?"
 		args = append(args, user)
 	}
 	if group != "" {
-		query += " AND group_id=?"
+		query += " AND b.group_id=?"
 		args = append(args, group)
 	}
-	query += " GROUP BY bucket,user_id,group_id ORDER BY bucket,user_id,group_id"
+	if device != "" {
+		query += " AND b.device_id=?"
+		args = append(args, device)
+	}
+	query += " GROUP BY b.bucket,b.user_id,b.group_id,b.device_id ORDER BY b.bucket,b.user_id,b.group_id,b.device_id"
 	rows, err := r.db.Query(query, args...)
 	if err != nil {
 		return nil, err
@@ -133,7 +144,7 @@ func (r *Recorder) History(now time.Time, user, group string) ([]Series, error) 
 	out := []Series{}
 	for rows.Next() {
 		var s Series
-		if err = rows.Scan(&s.Bucket, &s.UserID, &s.GroupID, &s.Upload, &s.Download); err != nil {
+		if err = rows.Scan(&s.Bucket, &s.UserID, &s.GroupID, &s.DeviceID, &s.DeviceName, &s.Removed, &s.Username, &s.GroupName, &s.Upload, &s.Download); err != nil {
 			return nil, err
 		}
 		out = append(out, s)
@@ -141,12 +152,13 @@ func (r *Recorder) History(now time.Time, user, group string) ([]Series, error) 
 	return out, rows.Err()
 }
 
-func (r *Recorder) LiveFor(user, group string) Live {
+func (r *Recorder) LiveFor(user, group string) Live { return r.LiveForDevice(user, group, "") }
+func (r *Recorder) LiveForDevice(user, group, device string) Live {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	out := Live{}
 	for key, value := range r.byPair {
-		if (user == "" || key.user == user) && (group == "" || key.group == group) {
+		if (user == "" || key.user == user) && (group == "" || key.group == group) && (device == "" || key.device == device) {
 			out.UploadPerSecond += value.UploadPerSecond
 			out.DownloadPerSecond += value.DownloadPerSecond
 		}

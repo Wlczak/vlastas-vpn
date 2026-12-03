@@ -43,7 +43,7 @@ func (a *Access) Settings() (Settings, error) {
 	return a.m.settings(), nil
 }
 func (m *Manager) settings() Settings {
-	return Settings{CleanupTimeout: m.cleanupTimeout().String(), PublicEndpoint: m.s.Settings["public_endpoint"], RetentionDays: 30, Deployment: map[string]string{"api_address": m.s.Settings["api_address"], "database_path": m.s.Settings["database_path"], "wireguard_port": m.s.Settings["listen_port"]}}
+	return Settings{CleanupTimeout: m.cleanupTimeout().String(), PublicEndpoint: m.s.Settings["public_endpoint"], RetentionDays: metrics.RetentionDays, Deployment: map[string]string{"api_address": m.s.Settings["api_address"], "database_path": m.s.Settings["database_path"], "wireguard_port": m.s.Settings["listen_port"]}}
 }
 
 var hostName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}$`)
@@ -84,6 +84,12 @@ func (a *Access) UpdateSettings(cleanup, endpoint *string) (Settings, error) {
 	return m.settings(), nil
 }
 func (a *Access) Statistics(user, group string) (Statistics, error) {
+	return a.StatisticsFor(user, group, "", 30)
+}
+func (a *Access) StatisticsFor(user, group, device string, days int) (Statistics, error) {
+	if days < 1 || days > metrics.RetentionDays {
+		return Statistics{}, bad(400, "history range must be 1–365 days")
+	}
 	_, done, err := a.lock(true)
 	defer done()
 	if err != nil {
@@ -93,14 +99,14 @@ func (a *Access) Statistics(user, group string) (Statistics, error) {
 	if m.usage == nil {
 		return Statistics{}, bad(503, "usage repository unavailable")
 	}
-	history, err := m.usage.History(m.now(), user, group)
+	history, err := m.usage.HistoryFor(m.now(), user, group, device, days)
 	if err != nil {
 		return Statistics{}, bad(503, "usage history unavailable")
 	}
 	s := m.snapshot()
-	out := Statistics{Live: m.usage.LiveFor(user, group), History: history, Connections: len(s.Groups), AvailableCredentials: len(s.Credentials) - len(s.Groups)}
+	out := Statistics{Live: m.usage.LiveForDevice(user, group, device), History: history, Connections: len(s.Groups), AvailableCredentials: len(s.Credentials) - len(s.Groups)}
 	for _, d := range s.Devices {
-		if (user == "" || d.OwnerID == user) && (group == "" || d.GroupID == group) {
+		if (user == "" || d.OwnerID == user) && (group == "" || d.GroupID == group) && (device == "" || d.ID == device) {
 			if d.GroupID != "" {
 				out.AssignedDevices++
 			}
@@ -120,6 +126,9 @@ func (m *Manager) Maintenance() error {
 		errs = append(errs, err)
 	}
 	if m.usage != nil {
+		if err := m.pruneHistory(); err != nil {
+			errs = append(errs, err)
+		}
 		m.usage.Observe(m.dispatcher.TakeUsage(), m.now())
 		if m.now().Sub(m.lastFlush) >= time.Minute {
 			if err := m.usage.Flush(m.now()); err != nil {
@@ -145,4 +154,29 @@ func (m *Manager) FlushUsage() error {
 		return err
 	}
 	return m.usage.Flush(m.now())
+}
+
+func (m *Manager) pruneHistory() error {
+	m.policyMu.Lock()
+	defer m.policyMu.Unlock()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	due, err := m.usage.CleanupDue(m.now())
+	if err != nil || !due {
+		return err
+	}
+	s := clone(m.s)
+	s.Operations = nil
+	cutoff := m.now().Add(-metrics.RetentionDays * 24 * time.Hour)
+	for _, o := range m.s.Operations {
+		if pending(o) || o.FinishedAt.IsZero() || !o.FinishedAt.Before(cutoff) {
+			s.Operations = append(s.Operations, o)
+		}
+	}
+	if len(s.Operations) != len(m.s.Operations) {
+		if err = m.commit(s); err != nil {
+			return err
+		}
+	}
+	return m.usage.Prune(m.now())
 }
