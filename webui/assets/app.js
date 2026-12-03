@@ -43,7 +43,8 @@
    const port=Number(endpoint.value.trim().slice(endpoint.value.trim().lastIndexOf(':')+1));if(port<1||port>65535){toast('The UDP port must be 1–65535.');return;}
    if(!generated||generated.publicKey!==config.dataset.publicKey){toast('The client private key is no longer available.');return;}
    const text=`[Interface]\nPrivateKey = ${generated.privateKey}\nAddress = ${config.dataset.address}/32\nDNS = 1.1.1.1\nMTU = ${config.dataset.mtu}\n\n[Peer]\nPublicKey = ${config.dataset.serverKey}\nEndpoint = ${endpoint.value.trim()}\nAllowedIPs = 0.0.0.0/0\nPersistentKeepalive = 25\n`;
-   const url=URL.createObjectURL(new Blob([text],{type:'text/plain'})),a=document.createElement('a');a.href=url;a.download='wireguard.conf';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);downloaded=true;toast('Configuration downloaded. Keep it private; it contains the client key.');
+   const deviceName=config.dataset.deviceName.replace(/[<>:"/\\|?*\u0000-\u001f\u007f]/g,'_').trim().replace(/[. ]+$/,'')||'device';
+   const url=URL.createObjectURL(new Blob([text],{type:'text/plain'})),a=document.createElement('a');a.href=url;a.download=`${deviceName}_vlastasVPN.conf`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);downloaded=true;toast('Configuration downloaded. Keep it private; it contains the client key.');
   }
  });
  document.addEventListener('input',event=>{

@@ -18,6 +18,7 @@ type Field struct {
 	Options                        []Option
 }
 type Config struct {
+	DeviceName                              string
 	PublicKey, Address, ServerKey, Endpoint string
 	MTU                                     int
 }
@@ -364,7 +365,7 @@ func (h *Handler) action(c *gin.Context) {
 		var device storage.Device
 		device, err = a.AddDevice(strings.TrimSpace(c.PostForm("public_key")), c.PostForm("group_id"), "", strings.TrimSpace(c.PostForm("name")))
 		if err == nil {
-			d = Dialog{Principal: p, Title: "Device registered", Kind: "created", Config: &Config{PublicKey: device.PublicKey, Address: device.Address, ServerKey: fmt.Sprint(server["public_key"]), Endpoint: fmt.Sprint(server["public_endpoint"]), MTU: 1420}}
+			d = Dialog{Principal: p, Title: "Device registered", Kind: "created", Config: &Config{DeviceName: device.Name, PublicKey: device.PublicKey, Address: device.Address, ServerKey: fmt.Sprint(server["public_key"]), Endpoint: fmt.Sprint(server["public_endpoint"]), MTU: 1420}}
 			h.render(c, 200, "dialog", d)
 			return
 		}
