@@ -21,19 +21,27 @@ type Credential struct {
 	Port       uint16 `json:"port"`
 }
 type Group struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	CredentialID string `json:"credential_id"`
-	Location     string `json:"location"`
-	Enabled      bool   `json:"enabled"`
+	OwnerID       string    `json:"owner_id"`
+	OwnedSince    time.Time `json:"owned_since"`
+	OwnerActivity time.Time `json:"owner_activity"`
+	LastActivity  time.Time `json:"last_activity"`
+	CreatedAt     time.Time `json:"created_at"`
+	ID            string    `json:"id"`
+	Name          string    `json:"name"`
+	CredentialID  string    `json:"credential_id"`
+	Location      string    `json:"location"`
+	Enabled       bool      `json:"enabled"`
 }
 type Device struct {
+	OwnerID   string `json:"owner_id"`
+	Name      string `json:"name"`
 	ID        string `json:"id"`
 	PublicKey string `json:"public_key"`
 	Address   string `json:"address"`
 	GroupID   string `json:"group_id"`
 }
 type Operation struct {
+	ActorID   string    `json:"actor_id,omitempty"`
 	ID        string    `json:"id"`
 	Kind      string    `json:"kind"`
 	GroupID   string    `json:"group_id,omitempty"`
@@ -90,7 +98,7 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version > 1 {
+	if version > 2 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	_, err := s.db.Exec(`
@@ -99,9 +107,37 @@ func (s *Store) migrate() error {
  CREATE TABLE IF NOT EXISTS devices(id TEXT PRIMARY KEY, public_key TEXT NOT NULL UNIQUE, address TEXT NOT NULL UNIQUE, group_id TEXT NOT NULL REFERENCES groups_config(id), payload TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS operations(id TEXT PRIMARY KEY, payload TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
- PRAGMA user_version=1;`)
-	return err
+`)
+	if err != nil {
+		return err
+	}
+	if version < 2 {
+		tx, e := s.db.Begin()
+		if e != nil {
+			return e
+		}
+		defer func() { _ = tx.Rollback() }()
+		_, e = tx.Exec(`ALTER TABLE devices RENAME TO devices_v1;
+ CREATE TABLE devices(id TEXT PRIMARY KEY, public_key TEXT NOT NULL UNIQUE, address TEXT NOT NULL UNIQUE, group_id TEXT REFERENCES groups_config(id), payload TEXT NOT NULL);
+ INSERT INTO devices SELECT id,public_key,address,group_id,payload FROM devices_v1;
+ DROP TABLE devices_v1;
+ CREATE TABLE accounts(id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('admin','user')), enabled INTEGER NOT NULL, version INTEGER NOT NULL DEFAULT 1);
+ CREATE TABLE invitations(hash TEXT PRIMARY KEY, role TEXT NOT NULL, expires INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0, reset_user TEXT NOT NULL DEFAULT '');
+ CREATE TABLE auth_tokens(id TEXT PRIMARY KEY, hash TEXT NOT NULL UNIQUE, user_id TEXT NOT NULL REFERENCES accounts(id), kind TEXT NOT NULL, name TEXT NOT NULL, expires INTEGER NOT NULL, idle_until INTEGER NOT NULL, version INTEGER NOT NULL, csrf TEXT NOT NULL);
+ CREATE TABLE usage_buckets(bucket INTEGER NOT NULL, device_id TEXT NOT NULL, user_id TEXT NOT NULL, group_id TEXT NOT NULL, upload INTEGER NOT NULL, download INTEGER NOT NULL, PRIMARY KEY(bucket,device_id,user_id,group_id));
+ CREATE TABLE usage_checkpoints(epoch TEXT NOT NULL, counter TEXT NOT NULL, upload INTEGER NOT NULL, download INTEGER NOT NULL, PRIMARY KEY(epoch,counter));
+ PRAGMA user_version=2;`)
+		if e != nil {
+			return e
+		}
+		return tx.Commit()
+	}
+	return nil
 }
+
+// Database is for independent transactional auth and usage repositories. Those
+// tables are deliberately excluded from configuration snapshot replacement.
+func (s *Store) Database() *sql.DB { return s.db }
 func (s *Store) Load() (Snapshot, error) {
 	out := Snapshot{Settings: map[string]string{}}
 	for _, table := range []string{"credentials", "groups_config", "devices", "operations"} {
@@ -191,7 +227,7 @@ func (s *Store) Save(v Snapshot) error {
 		}
 	}
 	for _, d := range v.Devices {
-		if _, err = tx.Exec("INSERT INTO devices VALUES(?,?,?,?,?)", d.ID, d.PublicKey, d.Address, d.GroupID, encode(d)); err != nil {
+		if _, err = tx.Exec("INSERT INTO devices VALUES(?,?,?,?,?)", d.ID, d.PublicKey, d.Address, nullable(d.GroupID), encode(d)); err != nil {
 			return err
 		}
 	}
@@ -206,4 +242,11 @@ func (s *Store) Save(v Snapshot) error {
 		}
 	}
 	return tx.Commit()
+}
+
+func nullable(v string) any {
+	if v == "" {
+		return nil
+	}
+	return v
 }

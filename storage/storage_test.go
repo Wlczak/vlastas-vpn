@@ -58,3 +58,30 @@ func TestPersistenceAndAtomicConstraints(t *testing.T) {
 		t.Fatal("unsafe permissions")
 	}
 }
+
+func TestUnassignedDeviceAndIndependentTables(t *testing.T) {
+	s, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	_, err = s.Database().Exec("INSERT INTO accounts VALUES('u','user','hash','user',1,1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := Snapshot{Devices: []Device{{ID: "d", OwnerID: "u", Name: "Laptop", PublicKey: "key", Address: "10.1.0.2"}}}
+	if err = s.Save(v); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Save(v); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err = s.Database().QueryRow("SELECT count(*) FROM accounts").Scan(&n); err != nil || n != 1 {
+		t.Fatal("snapshot erased account")
+	}
+	got, err := s.Load()
+	if err != nil || got.Devices[0].GroupID != "" || got.Devices[0].OwnerID != "u" {
+		t.Fatal("unassigned ownership did not persist")
+	}
+}
