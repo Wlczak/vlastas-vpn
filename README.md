@@ -70,7 +70,7 @@ networking feature for this mode; the default container setup uses an HTTPS prox
 ### Image pipeline
 
 [Docker CI](.github/workflows/docker.yml) builds a Linux amd64 image on pull
-requests, pushes to `main`, `v*` tags, and manual runs. Before publishing, it
+requests, pushes to `main`, `v*` tags, published GitHub releases, and manual runs. Before publishing, it
 checks non-root startup with a read-only root filesystem, the embedded UI,
 administrator bootstrap, persistent accounts across restart, and graceful
 shutdown. Run the same check locally with:
@@ -83,9 +83,10 @@ Publishing uses the same GitHub Actions secrets as `lylink` and
 `buffet-rezervace`: `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`. Make those
 repository or organization secrets available to this repository; the token must
 have permission to push the `vlastas-vpn` Docker Hub repository. The exact tested
-image is uploaded with `latest` and `sha-<full-commit>` tags for `main`, and with
-the Git tag plus a SHA tag for `v*` releases. Pull requests and manual runs on
-other branches only build and test; they never log in or publish.
+image is uploaded as `latest` for `main`, and with the matching version tag
+(for example `v1.2` or `v1.2.3`) for `v*` Git tags or published GitHub releases
+using those tags. No commit SHA tags are created. Pull requests and manual runs
+on other branches only build and test; they never log in or publish.
 
 ## Configure at runtime
 
