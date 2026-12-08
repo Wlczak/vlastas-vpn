@@ -26,6 +26,68 @@ Use `make build` to build without launching and `make help` to list targets. Set
 
 An optional `.env` is loaded without overriding existing environment variables. The API requires authentication. Bootstrap an administrator with `make bootstrap-admin`, redeem the invitation in the browser, and use a session or personal API token. See [account setup and permissions](docs/ACCOUNTS.md). SQLite contains upstream and server private keys; the database is created with mode `0600`. Protect its directory and backups too. Run one backend process per database.
 
+## Docker
+
+The image is published to `<DOCKERHUB_USERNAME>/vlastas-vpn:latest`. Replace
+`<DOCKERHUB_USERNAME>` with the Docker Hub account used by your GitHub secrets,
+or build locally:
+
+```sh
+docker build --tag vlastas-vpn:local .
+docker volume create vlastas-vpn-data
+docker run --rm --volume vlastas-vpn-data:/data vlastas-vpn:local bootstrap-admin
+docker run --detach --name vlastas-vpn --restart unless-stopped --stop-timeout 40 \
+  --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp \
+  --publish 127.0.0.1:8080:8080 --publish 51821:51821/udp \
+  --env VVPN_PUBLIC_ORIGIN=https://vpn.example.com \
+  --volume vlastas-vpn-data:/data vlastas-vpn:local
+```
+
+Use the bootstrap invitation to create your administrator account. Put an HTTPS
+reverse proxy in front of `127.0.0.1:8080` and replace the example public origin
+with its URL. The container listens on `0.0.0.0:8080` internally and keeps secure
+session cookies enabled. The published HTTP port serves the proxy; browser sign-in
+requires HTTPS. Set **Settings → General → Public client endpoint** to the host
+and UDP port clients can reach (for example `vpn.example.com:51821`). Opening the
+website alone does not establish a WireGuard connection.
+
+The image runs as UID/GID `10001:10001` with a static Go binary and embedded
+frontend. WireGuard and routing run in userspace: no privileged mode,
+`NET_ADMIN`, or `/dev/net/tun` is required. `/data` must be writable and persists
+accounts, settings, server identity, credentials and usage history. Named volumes
+receive the correct ownership automatically; an existing bind-mounted directory
+must be writable by UID 10001. Bootstrap and the server must use the same volume.
+Run only one server per volume, and allow at least 40 seconds when stopping it
+so active connections can drain. Local `.env` files, keys, configs and databases
+are excluded from the build context.
+
+For local HTTP testing on a Linux Docker host, use `--network host` instead of
+the published ports and set both `VVPN_API_ADDR=127.0.0.1:8080` and
+`VVPN_ALLOW_INSECURE_HTTP=true`. The application intentionally permits insecure
+HTTP sessions only with a loopback listener. Docker Desktop requires its host
+networking feature for this mode; the default container setup uses an HTTPS proxy.
+
+### Image pipeline
+
+[Docker CI](.github/workflows/docker.yml) builds a Linux amd64 image on pull
+requests, pushes to `main`, `v*` tags, published GitHub releases, and manual runs. Before publishing, it
+checks non-root startup with a read-only root filesystem, the embedded UI,
+administrator bootstrap, persistent accounts across restart, and graceful
+shutdown. Run the same check locally with:
+
+```sh
+bash scripts/check-image.sh vlastas-vpn:local
+```
+
+Publishing uses the same GitHub Actions secrets as `lylink` and
+`buffet-rezervace`: `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`. Make those
+repository or organization secrets available to this repository; the token must
+have permission to push the `vlastas-vpn` Docker Hub repository. The exact tested
+image is uploaded as `latest` for `main`, and with the matching version tag
+(for example `v1.2` or `v1.2.3`) for `v*` Git tags or published GitHub releases
+using those tags. No commit SHA tags are created. Pull requests and manual runs
+on other branches only build and test; they never log in or publish.
+
 ## Configure at runtime
 
 Use **Settings → Mullvad keys** (or the API) to upload two **already registered** Mullvad WireGuard credentials, create locations (for example Brazil and Australia), then register client public keys in those groups. Each credential is assigned exclusively to one group. Ordinary users receive an available credential automatically; only admins manage the credential pool. Private keys are accepted on creation but never returned by the API.
