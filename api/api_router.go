@@ -257,6 +257,14 @@ func SetupApiRouter(r *gin.RouterGroup, m *control.Manager, accounts *auth.Servi
 		}
 		accepted(c, v)
 	})
+	r.POST("/devices/:id/disconnect", func(c *gin.Context) {
+		v, err := access(c, m).DisconnectDevice(c.Param("id"))
+		if err != nil {
+			failure(c, err)
+			return
+		}
+		accepted(c, v)
+	})
 	r.GET("/operations", func(c *gin.Context) {
 		v, err := access(c, m).Operations()
 		if err != nil {

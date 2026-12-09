@@ -23,6 +23,7 @@ Base path: `/api/v1`. Requests and responses use JSON with snake_case fields. ID
 | POST | `/devices/{id}/group` | `{group_id}` → drained move operation (`202`) |
 | POST | `/groups/{id}/claim` | Transfer eligible ownership without changing the route |
 | PATCH | `/devices/{id}` | `{name}` → rename a permitted device (`204`) |
+| POST | `/devices/{id}/disconnect` | Detach an owned device and queue deletion if the previous group has no assigned devices (`202`) |
 | GET | `/credential-pool` | Available/total credential counts; no credential records |
 | GET/PATCH | `/admin/settings` | Read configuration / update `cleanup_timeout`, `public_endpoint` |
 | GET | `/admin/usage` | Per-device history (1–365 days; default 30) and filtered throughput/activity; admin only |

@@ -544,6 +544,10 @@ func (m *Manager) revokeDevice(did string) error {
 	return m.commit(s)
 }
 func (m *Manager) moveDevice(did, target string, actor ...string) (storage.Operation, error) {
+	return m.queueDeviceMove(did, target, "move", actor...)
+}
+
+func (m *Manager) queueDeviceMove(did, target, kind string, actor ...string) (storage.Operation, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.mutable(); err != nil {
@@ -572,7 +576,7 @@ func (m *Manager) moveDevice(did, target string, actor ...string) (storage.Opera
 	if len(actor) > 0 {
 		uid = actor[0]
 	}
-	o := storage.Operation{CreatedAt: m.now(), ResourceName: d.Name, ActorID: uid, ID: id(), Kind: "move", DeviceID: did, GroupID: d.GroupID, Target: target, Phase: "draining", Deadline: m.now().Add(30 * time.Second)}
+	o := storage.Operation{CreatedAt: m.now(), ResourceName: d.Name, ActorID: uid, ID: id(), Kind: kind, DeviceID: did, GroupID: d.GroupID, Target: target, Phase: "draining", Deadline: m.now().Add(30 * time.Second)}
 	s := clone(m.s)
 	s.Operations = append(s.Operations, o)
 	if err = m.commit(s); err != nil {
@@ -619,7 +623,7 @@ func (m *Manager) advance(i int) {
 		if m.now().Before(o.Deadline) && m.dispatcher.Remaining(o.GroupID, ip) > 0 {
 			return
 		}
-		if o.Kind == "move" {
+		if o.Kind == "move" || o.Kind == "disconnect" {
 			d, _ := m.device(o.DeviceID)
 			s := clone(m.s)
 			for j := range s.Devices {
@@ -628,7 +632,34 @@ func (m *Manager) advance(i int) {
 				}
 			}
 			s.Operations[i].Phase = "completed"
+			cleanup := false
+			if o.Kind == "disconnect" {
+				occupied := false
+				for _, member := range s.Devices {
+					if member.GroupID == o.GroupID {
+						occupied = true
+						break
+					}
+				}
+				if !occupied {
+					for j := range s.Groups {
+						if s.Groups[j].ID == o.GroupID {
+							s.Groups[j].Enabled = false
+							s.Operations = append(s.Operations, storage.Operation{
+								ID: id(), Kind: "delete", GroupID: o.GroupID, Phase: "stopping",
+								ActorID: o.ActorID, ResourceName: s.Groups[j].Name, CreatedAt: m.now(),
+							})
+							cleanup = true
+							break
+						}
+					}
+				}
+			}
+			// Persist the detach and queue cleanup under the same lock used by device joins.
 			if m.commit(s) == nil {
+				if cleanup && r != nil {
+					r.phase = "stopping"
+				}
 				if o.Target != "" {
 					m.dispatcher.Assign(d.ID, o.Target, ip, d.OwnerID)
 				} else {

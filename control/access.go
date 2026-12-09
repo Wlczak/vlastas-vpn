@@ -261,6 +261,20 @@ func (a *Access) MoveDevice(id, target string) (storage.Operation, error) {
 	}
 	return a.m.moveDevice(id, target, u.ID)
 }
+
+// DisconnectDevice only authorizes removal through the caller's own device.
+func (a *Access) DisconnectDevice(id string) (storage.Operation, error) {
+	u, done, err := a.lock(false)
+	defer done()
+	if err != nil {
+		return storage.Operation{}, err
+	}
+	if err = a.deviceOwner(u, id); err != nil {
+		return storage.Operation{}, err
+	}
+	return a.m.queueDeviceMove(id, "", "disconnect", u.ID)
+}
+
 func adopt(s *storage.Snapshot, admin string, now time.Time) {
 	for i := range s.Groups {
 		g := &s.Groups[i]
