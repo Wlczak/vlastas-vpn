@@ -9,7 +9,7 @@ import (
 	"github.com/Wlczak/vlastas-vpn/storage"
 )
 
-type automaticCatalog struct{ connectCatalog }
+type automaticCatalog struct{}
 
 func (automaticCatalog) View() state.CatalogView {
 	view := (connectCatalog{}).View()
