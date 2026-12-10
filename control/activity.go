@@ -1,8 +1,10 @@
 package control
 
 import (
-	"github.com/Wlczak/vlastas-vpn/routing"
 	"time"
+
+	"github.com/Wlczak/vlastas-vpn/routing"
+	"github.com/Wlczak/vlastas-vpn/storage"
 )
 
 func (m *Manager) noteActivity(device string, at time.Time) {
@@ -14,14 +16,17 @@ func (m *Manager) noteActivity(device string, at time.Time) {
 		for i := range m.s.Groups {
 			g := &m.s.Groups[i]
 			if g.ID == d.GroupID {
-				if at.After(g.LastActivity) {
-					g.LastActivity = at
-				}
-				if g.OwnerID == d.OwnerID && at.After(g.OwnerActivity) {
-					g.OwnerActivity = at
-				}
+				updateGroupActivity(g, d.OwnerID, at)
 			}
 		}
+	}
+}
+func updateGroupActivity(g *storage.Group, owner string, at time.Time) {
+	if at.After(g.LastActivity) {
+		g.LastActivity = at
+	}
+	if g.OwnerID == owner && at.After(g.OwnerActivity) {
+		g.OwnerActivity = at
 	}
 }
 func (m *Manager) SampleActivity() error {
@@ -32,6 +37,15 @@ func (m *Manager) SampleActivity() error {
 func (m *Manager) sampleActivity() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if err := m.observePeerActivity(); err != nil {
+		return err
+	}
+	return m.commit(clone(m.s))
+}
+
+// observePeerActivity is also used by the fast assignment loop without
+// persisting each sample. Regular maintenance saves the activity timestamps.
+func (m *Manager) observePeerActivity() error {
 	source, ok := m.peers.(interface {
 		PeerStats() ([]routing.PeerStats, error)
 	})
@@ -48,7 +62,7 @@ func (m *Manager) sampleActivity() error {
 	}
 	for _, d := range m.s.Devices {
 		p, exists := byKey[d.PublicKey]
-		if !exists || m.blocked[d.ID] {
+		if !exists || m.blocked[d.ID] || m.revoking[d.ID] {
 			continue
 		}
 		last := m.previousHandshake[d.ID]
@@ -57,9 +71,6 @@ func (m *Manager) sampleActivity() error {
 		}
 		m.previousRx[d.ID] = p.ReceiveBytes
 		m.previousHandshake[d.ID] = p.LastHandshake
-	}
-	if err = m.commit(clone(m.s)); err != nil {
-		return err
 	}
 	return nil
 }

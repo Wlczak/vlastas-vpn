@@ -33,13 +33,19 @@ type Group struct {
 	Location      string    `json:"location"`
 	Enabled       bool      `json:"enabled"`
 }
+type LocationPreference struct {
+	Country  string `json:"country,omitempty"`
+	Hostname string `json:"hostname,omitempty"`
+}
 type Device struct {
-	OwnerID   string `json:"owner_id"`
-	Name      string `json:"name"`
-	ID        string `json:"id"`
-	PublicKey string `json:"public_key"`
-	Address   string `json:"address"`
-	GroupID   string `json:"group_id"`
+	OwnerID            string             `json:"owner_id"`
+	Name               string             `json:"name"`
+	ID                 string             `json:"id"`
+	PublicKey          string             `json:"public_key"`
+	Address            string             `json:"address"`
+	GroupID            string             `json:"group_id"`
+	LocationPreference LocationPreference `json:"location_preference"`
+	AutoConnectPaused  bool               `json:"auto_connect_paused,omitempty"`
 }
 type Operation struct {
 	ResourceName string    `json:"resource_name,omitempty"`

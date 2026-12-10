@@ -194,15 +194,16 @@ func SetupApiRouter(r *gin.RouterGroup, m *control.Manager, accounts *auth.Servi
 	})
 	r.POST("/devices", func(c *gin.Context) {
 		var q struct {
-			Name      string `json:"name"`
-			PublicKey string `json:"public_key"`
-			GroupID   string `json:"group_id"`
-			Address   string `json:"address"`
+			Name               string                      `json:"name"`
+			PublicKey          string                      `json:"public_key"`
+			GroupID            string                      `json:"group_id"`
+			Address            string                      `json:"address"`
+			LocationPreference *storage.LocationPreference `json:"location_preference"`
 		}
 		if !body(c, &q) {
 			return
 		}
-		v, err := access(c, m).AddDevice(q.PublicKey, q.GroupID, q.Address, q.Name)
+		v, err := access(c, m).AddDevice(q.PublicKey, q.GroupID, q.Address, q.Name, q.LocationPreference)
 		if err != nil {
 			failure(c, err)
 			return
@@ -225,12 +226,13 @@ func SetupApiRouter(r *gin.RouterGroup, m *control.Manager, accounts *auth.Servi
 	})
 	r.PATCH("/devices/:id", func(c *gin.Context) {
 		var q struct {
-			Name string `json:"name"`
+			Name               *string                     `json:"name"`
+			LocationPreference *storage.LocationPreference `json:"location_preference"`
 		}
 		if !body(c, &q) {
 			return
 		}
-		if err := access(c, m).RenameDevice(c.Param("id"), q.Name); err != nil {
+		if err := access(c, m).UpdateDevice(c.Param("id"), q.Name, q.LocationPreference); err != nil {
 			failure(c, err)
 			return
 		}

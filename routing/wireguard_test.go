@@ -118,7 +118,8 @@ func TestEncryptedClientThroughSharedListenerAndUpstream(t *testing.T) {
 	if err = listener.AddPeer(clientPub, "10.1.0.2"); err != nil {
 		t.Fatal(err)
 	}
-	d.Assign("client", "group", netip.MustParseAddr("10.1.0.2"))
+	clientIP := netip.MustParseAddr("10.1.0.2")
+	d.Assign("client", "", clientIP)
 	gen := d.Generation()
 	gateway, err := vpn.StartGroup(vpn.VpnConfig{UpPrivateKey: upstreamKey, UpPeerPublicKey: providerPub, UpInterfaceIp: "10.64.0.2", UpEndpoint: fmt.Sprintf("127.0.0.1:%d", providerPort), UpAllowedIP: "0.0.0.0/0", UpPersistentKeepaliveInterval: "25"}, func(p []byte) { d.Receive("group", gen, p) })
 	if err != nil {
@@ -129,6 +130,24 @@ func TestEncryptedClientThroughSharedListenerAndUpstream(t *testing.T) {
 	clientHost := newPlain()
 	_ = wireDevice(t, clientHost, clientKey, serverPub, "0.0.0.0/0", fmt.Sprintf("127.0.0.1:%d", devicePort(t, listener.dev)))
 	clientHost.out <- udp("10.1.0.2", "8.8.8.8", 12345)
+	firstPacketDeadline := time.Now().Add(time.Second)
+	for {
+		stats, err := listener.PeerStats()
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.mu.Lock()
+		buffered := len(d.devices[clientIP].initial) > 0
+		d.mu.Unlock()
+		if buffered && len(stats) == 1 && stats[0].PublicKey == clientPub && !stats[0].LastHandshake.IsZero() {
+			break
+		}
+		if time.Now().After(firstPacketDeadline) {
+			t.Fatal("unassigned peer did not report activity and buffer its first packet")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	d.Assign("client", "group", clientIP)
 	packet := waitPlain(t, providerHost)
 	p, ok := parseIP(packet)
 	if !ok || p.src.String() != "10.64.0.2" {

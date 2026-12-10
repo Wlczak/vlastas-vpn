@@ -18,7 +18,19 @@ type assignment struct {
 	Owner     string
 	epoch     uint64
 	draining  bool
+	initial   []initialPacket
 }
+type initialPacket struct {
+	bytes []byte
+	at    time.Time
+}
+
+const (
+	clientMTU          = 1420
+	initialPacketLimit = 8
+	initialPacketTTL   = 3 * time.Second
+)
+
 type route struct {
 	device, user, group string
 	inflight            *sync.WaitGroup
@@ -59,14 +71,24 @@ func NewWithClock(now func() time.Time) *Dispatcher {
 }
 func (d *Dispatcher) Assign(id, group string, ip netip.Addr, owner ...string) {
 	d.mu.Lock()
-	defer d.mu.Unlock()
+	previous := d.devices[ip]
 	d.forget(ip)
 	d.generation++
 	uid := ""
 	if len(owner) > 0 {
 		uid = owner[0]
 	}
-	d.devices[ip] = assignment{ID: id, Group: group, epoch: d.generation, Owner: uid}
+	epoch := d.generation
+	d.devices[ip] = assignment{ID: id, Group: group, epoch: epoch, Owner: uid}
+	d.mu.Unlock()
+	if group != "" && previous.ID == id && previous.Group == "" {
+		now := d.now()
+		for _, p := range previous.initial {
+			if now.Sub(p.at) < initialPacketTTL {
+				d.forward(p.bytes, epoch)
+			}
+		}
+	}
 }
 func (d *Dispatcher) Revoke(ip netip.Addr) {
 	d.mu.Lock()
@@ -105,7 +127,10 @@ func (d *Dispatcher) Detach(id string) {
 	}
 }
 func (d *Dispatcher) Forward(b []byte) {
-	g, packet, ok := d.prepare(b)
+	d.forward(b, 0)
+}
+func (d *Dispatcher) forward(b []byte, epoch uint64) {
+	g, packet, ok := d.prepare(b, epoch)
 	if !ok {
 		return
 	}
@@ -116,7 +141,7 @@ func (d *Dispatcher) Forward(b []byte) {
 		d.mu.Unlock()
 	}
 }
-func (d *Dispatcher) prepare(b []byte) (route, []byte, bool) {
+func (d *Dispatcher) prepare(b []byte, epoch uint64) (route, []byte, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	b, ok := d.fragments.add(b, "out", d.now())
@@ -128,11 +153,23 @@ func (d *Dispatcher) prepare(b []byte) (route, []byte, bool) {
 		return route{}, nil, false
 	}
 	a, ok := d.devices[p.src]
-	if !ok {
+	if !ok || (epoch != 0 && a.epoch != epoch) || netip.MustParsePrefix("10.1.0.0/24").Contains(p.dst) {
+		return route{}, nil, false
+	}
+	if a.Group == "" && !a.draining && len(p.bytes) <= clientMTU {
+		now := d.now()
+		for len(a.initial) > 0 && now.Sub(a.initial[0].at) >= initialPacketTTL {
+			a.initial[0] = initialPacket{}
+			a.initial = a.initial[1:]
+		}
+		if len(a.initial) < initialPacketLimit {
+			a.initial = append(a.initial, initialPacket{bytes: append([]byte(nil), p.bytes...), at: now})
+			d.devices[p.src] = a
+		}
 		return route{}, nil, false
 	}
 	g, ok := d.groups[a.Group]
-	if !ok || netip.MustParsePrefix("10.1.0.0/24").Contains(p.dst) {
+	if !ok {
 		return route{}, nil, false
 	}
 	if !d.admit(p, a, g) {
@@ -174,7 +211,7 @@ func (d *Dispatcher) Receive(group string, generation uint64, b []byte) {
 }
 func (d *Dispatcher) File() *os.File           { return nil }
 func (d *Dispatcher) Name() (string, error)    { return "vvpn-shared", nil }
-func (d *Dispatcher) MTU() (int, error)        { return 1420, nil }
+func (d *Dispatcher) MTU() (int, error)        { return clientMTU, nil }
 func (d *Dispatcher) BatchSize() int           { return 1 }
 func (d *Dispatcher) Events() <-chan tun.Event { return d.events }
 func (d *Dispatcher) Read(bufs [][]byte, sizes []int, offset int) (int, error) {

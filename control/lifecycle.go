@@ -1,9 +1,9 @@
 package control
 
 import (
-	"github.com/Wlczak/vlastas-vpn/storage"
-	"net/netip"
 	"time"
+
+	"github.com/Wlczak/vlastas-vpn/storage"
 )
 
 const ActiveWindow = 3 * time.Minute
@@ -146,7 +146,7 @@ func (m *Manager) unassign(s *storage.Snapshot, gid string) {
 func (m *Manager) detachDeletedDevices(before storage.Snapshot, gid string) {
 	for _, d := range before.Devices {
 		if d.GroupID == gid {
-			m.dispatcher.Revoke(netip.MustParseAddr(d.Address))
+			m.applyAssignment(d, "")
 		}
 	}
 }

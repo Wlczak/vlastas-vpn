@@ -38,6 +38,43 @@ type Dialog struct {
 func field(name, label, kind, value string, required bool) Field {
 	return Field{Name: name, Label: label, Type: kind, Value: value, Required: required}
 }
+
+func preferenceField(a *control.Access, preference storage.LocationPreference) (Field, error) {
+	catalog, err := a.Locations()
+	if err != nil {
+		return Field{}, err
+	}
+	value := preference.Hostname
+	if value == "" && preference.Country != "" {
+		value = "country:" + preference.Country
+	}
+	f := Field{Name: "location_preference", Label: "Preferred location", Type: "relay", Value: value,
+		Help:    "Used when this device connects to WireGuard without an assigned location.",
+		Options: []Option{{"", "Any location"}}}
+	countries := map[string]bool{}
+	found := value == ""
+	for _, l := range catalog.Locations {
+		country := "country:" + l.CountryCode
+		if !countries[country] && l.CountryCode != "" {
+			f.Options = append(f.Options, Option{country, l.CountryName + " · Any relay"})
+			countries[country] = true
+			found = found || country == value
+		}
+		f.Options = append(f.Options, Option{l.Hostname, l.CountryName + " · " + l.CityName + " · " + l.Hostname})
+		found = found || l.Hostname == value
+	}
+	if !found {
+		f.Options = append(f.Options, Option{value, "Saved location · " + strings.TrimPrefix(value, "country:")})
+	}
+	return f, nil
+}
+
+func parsePreference(value string) storage.LocationPreference {
+	if country, ok := strings.CutPrefix(value, "country:"); ok {
+		return storage.LocationPreference{Country: country}
+	}
+	return storage.LocationPreference{Hostname: value}
+}
 func (h *Handler) dialog(c *gin.Context) {
 	d, err := h.dialogData(c, c.Param("kind"), c.Query("id"))
 	if err != nil {
@@ -63,13 +100,18 @@ func (h *Handler) dialogData(c *gin.Context, kind, id string) (Dialog, error) {
 		if err != nil {
 			return d, err
 		}
-		options := []Option{{"", "Leave unassigned"}}
+		options := []Option{{"", "Assign on WireGuard connect"}}
 		for _, g := range groups {
 			if g.Phase == "connected" && !g.Pending {
 				options = append(options, Option{g.ID, g.Name + " · " + g.Location})
 			}
 		}
 		d.Fields = append(d.Fields, Field{Name: "group_id", Label: "Initial location", Type: "select", Options: options})
+		preferred, err := preferenceField(a, storage.LocationPreference{})
+		if err != nil {
+			return d, err
+		}
+		d.Fields = append(d.Fields, preferred)
 	case "device", "move", "revoke":
 		items, err := a.Devices()
 		if err != nil {
@@ -89,8 +131,11 @@ func (h *Handler) dialogData(c *gin.Context, kind, id string) (Dialog, error) {
 		d.DeviceManage = kind == "device"
 		d.Details = []Option{{"VPN address", device.Address}, {"Public key", device.PublicKey}, {"Last seen", dateText(device.LastSeen)}}
 		if kind == "device" {
-			d.Fields = []Field{field("name", "Device name", "text", device.Name, true)}
-			d.Submit = "Save name"
+			preferred, err := preferenceField(a, device.LocationPreference)
+			if err != nil {
+				return d, err
+			}
+			d.Fields = []Field{field("name", "Device name", "text", device.Name, true), preferred}
 		}
 		if kind == "revoke" {
 			d.Intro = "Revoking removes this device's VPN access immediately. Its historical traffic is kept in the archive."
@@ -103,7 +148,7 @@ func (h *Handler) dialogData(c *gin.Context, kind, id string) (Dialog, error) {
 			if e != nil {
 				return d, e
 			}
-			options := []Option{{"", "Unassigned — block VPN traffic"}}
+			options := []Option{{"", "Automatic · use preferred location"}}
 			for _, g := range groups {
 				if (g.Phase == "connected" && !g.Pending) || g.ID == device.GroupID {
 					options = append(options, Option{g.ID, g.Name + " · " + g.Location + " · " + status(g.Phase)})
@@ -365,14 +410,21 @@ func (h *Handler) action(c *gin.Context) {
 			break
 		}
 		var device storage.Device
-		device, err = a.AddDevice(strings.TrimSpace(c.PostForm("public_key")), c.PostForm("group_id"), "", strings.TrimSpace(c.PostForm("name")))
+		preference := parsePreference(c.PostForm("location_preference"))
+		device, err = a.AddDevice(strings.TrimSpace(c.PostForm("public_key")), c.PostForm("group_id"), "", strings.TrimSpace(c.PostForm("name")), &preference)
 		if err == nil {
 			d = Dialog{Principal: p, Title: "Device registered", Kind: "created", Config: &Config{DeviceName: device.Name, PublicKey: device.PublicKey, Address: device.Address, ServerKey: fmt.Sprint(server["public_key"]), Endpoint: fmt.Sprint(server["public_endpoint"]), MTU: 1420}}
 			h.render(c, 200, "dialog", d)
 			return
 		}
 	case "device":
-		err = a.RenameDevice(id, strings.TrimSpace(c.PostForm("name")))
+		name := strings.TrimSpace(c.PostForm("name"))
+		var preference *storage.LocationPreference
+		if value, submitted := c.GetPostForm("location_preference"); submitted && value != d.Fields[1].Value {
+			preferred := parsePreference(value)
+			preference = &preferred
+		}
+		err = a.UpdateDevice(id, &name, preference)
 	case "move":
 		_, err = a.MoveDevice(id, c.PostForm("group_id"))
 	case "revoke":

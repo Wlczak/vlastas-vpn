@@ -203,7 +203,7 @@ func (a *Access) deviceOwner(u auth.Account, id string) error {
 	}
 	return bad(404, "device not found")
 }
-func (a *Access) AddDevice(key, gid, address, name string) (storage.Device, error) {
+func (a *Access) AddDevice(key, gid, address, name string, preferred ...*storage.LocationPreference) (storage.Device, error) {
 	u, done, err := a.lock(false)
 	defer done()
 	if err != nil {
@@ -212,9 +212,17 @@ func (a *Access) AddDevice(key, gid, address, name string) (storage.Device, erro
 	if name != "" && !validName(name) {
 		return storage.Device{}, bad(400, "invalid device name")
 	}
-	return a.m.addDevice(key, gid, address, u.ID, name)
+	var preference *storage.LocationPreference
+	if len(preferred) > 0 {
+		preference = preferred[0]
+	}
+	return a.m.registerDevice(key, gid, address, u.ID, name, preference)
 }
 func (a *Access) RenameDevice(id, name string) error {
+	return a.UpdateDevice(id, &name, nil)
+}
+
+func (a *Access) UpdateDevice(id string, name *string, preferred *storage.LocationPreference) error {
 	u, done, err := a.lock(false)
 	defer done()
 	if err != nil {
@@ -223,19 +231,37 @@ func (a *Access) RenameDevice(id, name string) error {
 	if err = a.deviceOwner(u, id); err != nil {
 		return err
 	}
-	if !validName(name) {
+	if name != nil && !validName(*name) {
 		return bad(400, "invalid device name")
+	}
+	if name == nil && preferred == nil {
+		return bad(400, "provide a device name or location preference")
 	}
 	a.m.mu.Lock()
 	defer a.m.mu.Unlock()
 	if err = a.m.mutable(); err != nil {
 		return err
 	}
+	var preference storage.LocationPreference
+	if preferred != nil {
+		preference = normalizePreference(*preferred)
+		if err = a.m.validatePreference(preference); err != nil {
+			return err
+		}
+	}
 	s := clone(a.m.s)
 	for i := range s.Devices {
-		if s.Devices[i].ID == id {
-			s.Devices[i].Name = name
+		d := &s.Devices[i]
+		if d.ID != id {
+			continue
 		}
+		if name != nil {
+			d.Name = *name
+		}
+		if preferred != nil {
+			d.LocationPreference = preference
+		}
+		break
 	}
 	return a.m.commit(s)
 }
@@ -329,7 +355,7 @@ func (m *Manager) SyncAccounts() error {
 		return nil
 	}
 	for _, d := range m.s.Devices {
-		if d.OwnerID == "" {
+		if d.OwnerID == "" || m.revoking[d.ID] {
 			continue
 		}
 		_, err := m.accounts.Account(d.OwnerID)
@@ -337,6 +363,9 @@ func (m *Manager) SyncAccounts() error {
 		if err != nil {
 			m.dispatcher.Revoke(ip)
 			m.blocked[d.ID] = true
+			delete(m.activity, d.ID)
+			delete(m.previousRx, d.ID)
+			delete(m.previousHandshake, d.ID)
 			if e := m.peers.RemovePeer(d.PublicKey); e != nil {
 				return bad(503, "disabled device blocked; peer removal failed")
 			}
@@ -344,10 +373,8 @@ func (m *Manager) SyncAccounts() error {
 			if err = m.peers.AddPeer(d.PublicKey, d.Address); err != nil {
 				return bad(503, "peer restoration failed")
 			}
-			if d.GroupID != "" {
-				m.dispatcher.Assign(d.ID, d.GroupID, ip, d.OwnerID)
-			}
 			delete(m.blocked, d.ID)
+			m.applyAssignment(d, d.GroupID)
 		}
 	}
 	return nil

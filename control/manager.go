@@ -64,6 +64,7 @@ type Manager struct {
 	policyMu          sync.Mutex
 	accounts          *auth.Service
 	blocked           map[string]bool
+	revoking          map[string]bool
 	activity          map[string]time.Time
 	mu                sync.Mutex
 	repo              Repository
@@ -73,6 +74,7 @@ type Manager struct {
 	peers             routing.Peers
 	factory           Factory
 	running           map[string]*runtime
+	relayRetry        map[string]time.Time
 	now               func() time.Time
 	closing           bool
 }
@@ -104,7 +106,7 @@ func New(repo Repository, catalog Catalog, d *routing.Dispatcher, peers routing.
 	if factory == nil {
 		factory = vpn.StartGroup
 	}
-	m := &Manager{previousRx: map[string]uint64{}, previousHandshake: map[string]time.Time{}, blocked: map[string]bool{}, activity: map[string]time.Time{}, repo: repo, s: s, catalog: catalog, dispatcher: d, peers: peers, factory: factory, running: map[string]*runtime{}, now: time.Now}
+	m := &Manager{previousRx: map[string]uint64{}, previousHandshake: map[string]time.Time{}, blocked: map[string]bool{}, revoking: map[string]bool{}, activity: map[string]time.Time{}, repo: repo, s: s, catalog: catalog, dispatcher: d, peers: peers, factory: factory, running: map[string]*runtime{}, relayRetry: map[string]time.Time{}, now: time.Now}
 	if len(identities) > 0 {
 		m.accounts = identities[0]
 		admin, err := m.accounts.FirstAdmin()
@@ -141,9 +143,7 @@ func New(repo Repository, catalog Catalog, d *routing.Dispatcher, peers routing.
 		if err = peers.AddPeer(dev.PublicKey, dev.Address); err != nil {
 			return nil, fmt.Errorf("restore client peer: %w", err)
 		}
-		if dev.GroupID != "" {
-			d.Assign(dev.ID, dev.GroupID, netip.MustParseAddr(dev.Address), dev.OwnerID)
-		}
+		m.applyAssignment(dev, dev.GroupID)
 	}
 	return m, nil
 }
@@ -374,9 +374,13 @@ func (m *Manager) relayError() error {
 func (m *Manager) groupAction(gid, kind, target string, actor ...string) (storage.Operation, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.groupActionLocked(gid, kind, target, actor...)
+	uid := ""
+	if len(actor) > 0 {
+		uid = actor[0]
+	}
+	return m.groupActionLocked(gid, kind, target, uid, nil)
 }
-func (m *Manager) groupActionLocked(gid, kind, target string, actor ...string) (storage.Operation, error) {
+func (m *Manager) groupActionLocked(gid, kind, target, actor string, device *storage.Device) (storage.Operation, error) {
 	if err := m.mutable(); err != nil {
 		return storage.Operation{}, err
 	}
@@ -399,11 +403,7 @@ func (m *Manager) groupActionLocked(gid, kind, target string, actor ...string) (
 	if kind == "start" && r != nil && r.gateway != nil {
 		return storage.Operation{}, bad(409, "group is already running")
 	}
-	uid := ""
-	if len(actor) > 0 {
-		uid = actor[0]
-	}
-	o := storage.Operation{CreatedAt: m.now(), ResourceName: g.Name, ID: id(), Kind: kind, GroupID: gid, Target: target, Phase: "starting", ActorID: uid}
+	o := storage.Operation{CreatedAt: m.now(), ResourceName: g.Name, ID: id(), Kind: kind, GroupID: gid, Target: target, Phase: "starting", ActorID: actor}
 	if r != nil && r.gateway != nil {
 		o.Phase = "draining"
 		drain := 30 * time.Second
@@ -415,6 +415,14 @@ func (m *Manager) groupActionLocked(gid, kind, target string, actor ...string) (
 		o.Phase = "stopping"
 	}
 	s := clone(m.s)
+	if device != nil {
+		for i := range s.Devices {
+			if s.Devices[i].ID == device.ID {
+				s.Devices[i].LocationPreference = device.LocationPreference
+				break
+			}
+		}
+	}
 	for i := range s.Groups {
 		if s.Groups[i].ID == g.ID {
 			if kind == "location" {
@@ -450,6 +458,17 @@ func clientAddress(text string) (netip.Addr, error) {
 	return a, nil
 }
 func (m *Manager) addDevice(key, gid, address string, owner ...string) (storage.Device, error) {
+	uid, name := "", ""
+	if len(owner) > 0 {
+		uid = owner[0]
+	}
+	if len(owner) > 1 {
+		name = owner[1]
+	}
+	return m.registerDevice(key, gid, address, uid, name, nil)
+}
+
+func (m *Manager) registerDevice(key, gid, address, uid, name string, preferred *storage.LocationPreference) (storage.Device, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.mutable(); err != nil {
@@ -462,8 +481,17 @@ func (m *Manager) addDevice(key, gid, address string, owner ...string) (storage.
 	if key == serverPublic {
 		return storage.Device{}, bad(400, "client public key must differ from server key")
 	}
+	var preference storage.LocationPreference
 	if gid != "" {
-		if _, err := m.group(gid); err != nil {
+		g, err := m.group(gid)
+		if err != nil {
+			return storage.Device{}, err
+		}
+		preference.Hostname = g.Location
+	}
+	if preferred != nil {
+		preference = normalizePreference(*preferred)
+		if err := m.validatePreference(preference); err != nil {
 			return storage.Device{}, err
 		}
 	}
@@ -499,14 +527,10 @@ func (m *Manager) addDevice(key, gid, address string, owner ...string) (storage.
 	if used[address] {
 		return storage.Device{}, bad(409, "client address already assigned")
 	}
-	uid, name := "", "Device"
-	if len(owner) > 0 {
-		uid = owner[0]
+	if name == "" {
+		name = "Device"
 	}
-	if len(owner) > 1 && owner[1] != "" {
-		name = owner[1]
-	}
-	d := storage.Device{ID: id(), PublicKey: key, Address: address, GroupID: gid, OwnerID: uid, Name: name}
+	d := storage.Device{ID: id(), PublicKey: key, Address: address, GroupID: gid, OwnerID: uid, Name: name, LocationPreference: preference}
 	if err = m.peers.AddPeer(key, address); err != nil {
 		return storage.Device{}, bad(503, "could not configure peer")
 	}
@@ -516,9 +540,7 @@ func (m *Manager) addDevice(key, gid, address string, owner ...string) (storage.
 		_ = m.peers.RemovePeer(key)
 		return storage.Device{}, err
 	}
-	if gid != "" {
-		m.dispatcher.Assign(d.ID, gid, ip, d.OwnerID)
-	}
+	m.applyAssignment(d, gid)
 	return d, nil
 }
 func (m *Manager) revokeDevice(did string) error {
@@ -532,6 +554,10 @@ func (m *Manager) revokeDevice(did string) error {
 		return err
 	}
 	m.dispatcher.Revoke(netip.MustParseAddr(d.Address))
+	m.revoking[d.ID] = true
+	delete(m.activity, d.ID)
+	delete(m.previousRx, d.ID)
+	delete(m.previousHandshake, d.ID)
 	if err = m.peers.RemovePeer(d.PublicKey); err != nil {
 		return bad(503, "peer blocked but removal failed; retry revocation")
 	}
@@ -548,7 +574,11 @@ func (m *Manager) revokeDevice(did string) error {
 			s.Operations[i].Error = "device revoked"
 		}
 	}
-	return m.commit(s)
+	if err = m.commit(s); err != nil {
+		return err
+	}
+	delete(m.revoking, d.ID)
+	return nil
 }
 func (m *Manager) moveDevice(did, target string, actor ...string) (storage.Operation, error) {
 	return m.queueDeviceMove(did, target, "move", actor...)
@@ -564,12 +594,17 @@ func (m *Manager) queueDeviceMove(did, target, kind string, actor ...string) (st
 	if err != nil {
 		return storage.Operation{}, err
 	}
+	for _, op := range m.s.Operations {
+		if op.DeviceID == did && pending(op) {
+			return storage.Operation{}, bad(409, "device has a pending operation")
+		}
+	}
 	if target != "" {
 		if _, err = m.group(target); err != nil {
 			return storage.Operation{}, err
 		}
 	}
-	if d.GroupID == target {
+	if d.GroupID == target && (target != "" || d.AutoConnectPaused == (kind == "disconnect")) {
 		return storage.Operation{}, bad(409, "device already belongs to group")
 	}
 	if m.busy(d.GroupID) || m.busy(target) {
@@ -610,6 +645,7 @@ func (m *Manager) Tick() {
 			m.advance(i)
 		}
 	}
+	m.autoConnectDevices()
 }
 func (m *Manager) transition(index int, phase, detail string) bool {
 	s := clone(m.s)
@@ -648,10 +684,17 @@ func (m *Manager) advance(i int) {
 		if o.Kind == "move" || o.Kind == "disconnect" || o.Kind == "connect" {
 			d, _ := m.device(o.DeviceID)
 			s := clone(m.s)
+			m.setAssignment(&s, d, o.Target)
 			for j := range s.Devices {
-				if s.Devices[j].ID == d.ID {
-					s.Devices[j].GroupID = o.Target
+				if s.Devices[j].ID != d.ID {
+					continue
 				}
+				s.Devices[j].AutoConnectPaused = o.Kind == "disconnect"
+				if o.Kind == "move" && o.Target != "" {
+					target, _ := m.group(o.Target)
+					s.Devices[j].LocationPreference = storage.LocationPreference{Hostname: target.Location}
+				}
+				break
 			}
 			s.Operations[i].Phase = "completed"
 			cleanup := false
@@ -663,11 +706,8 @@ func (m *Manager) advance(i int) {
 				if cleanup && r != nil {
 					r.phase = "stopping"
 				}
-				if o.Target != "" {
-					m.dispatcher.Assign(d.ID, o.Target, ip, d.OwnerID)
-				} else {
-					m.dispatcher.Revoke(ip)
-				}
+				d.AutoConnectPaused = o.Kind == "disconnect"
+				m.applyAssignment(d, o.Target)
 			}
 			return
 		}
@@ -729,6 +769,7 @@ func (m *Manager) advance(i int) {
 		}
 		l, err := m.catalog.Resolve(g.Location)
 		if err != nil {
+			m.delayRelayRetry(g)
 			r.phase = "failed"
 			r.err = "requested relay unavailable"
 			_ = m.transition(i, "failed", r.err)
@@ -744,6 +785,7 @@ func (m *Manager) advance(i int) {
 		gen := m.dispatcher.Generation()
 		gateway, err := m.factory(vpn.VpnConfig{UpPrivateKey: c.PrivateKey, UpPeerPublicKey: l.Pubkey, UpEndpoint: net.JoinHostPort(l.IPv4AddrIn, fmt.Sprint(c.Port)), UpAllowedIP: "0.0.0.0/0", UpPersistentKeepaliveInterval: "25", UpInterfaceIp: c.Address}, func(p []byte) { m.dispatcher.Receive(g.ID, gen, p) })
 		if err != nil {
+			m.delayRelayRetry(g)
 			r.phase = "failed"
 			r.err = "gateway startup failed"
 			_ = m.transition(i, "failed", r.err)
@@ -756,6 +798,7 @@ func (m *Manager) advance(i int) {
 			return
 		}
 		r.gateway = gateway
+		delete(m.relayRetry, g.Location)
 		r.phase = "connected"
 		r.applied = g.Location
 		r.err = ""

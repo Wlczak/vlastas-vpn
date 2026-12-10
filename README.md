@@ -116,6 +116,10 @@ This step supports IPv4 only. Disable IPv6 on clients, or otherwise block IPv6 o
 
 ## Location changes and device moves
 
+Set a device’s preferred country or relay when registering it or by opening its device settings. An unassigned device is assigned automatically as soon as the server sees WireGuard activity. The server reuses a matching group or starts a preferred relay with a free Mullvad key. When sharing is required, it favors the preferred relay, then the same city, then the same country, then any available group. A device with **Any location** uses an available group or starts one with a free key. If there are no usable groups and no free keys, traffic waits for a Mullvad route.
+
+The device create and patch endpoints accept a `location_preference` object with `country` (for example `"se"`) or `hostname`. An empty object selects **Any location**.
+
 Changes return an operation ID and proceed asynchronously:
 
 `connected → draining → stopping → starting → connected`

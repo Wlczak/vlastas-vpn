@@ -50,7 +50,7 @@ Admins can change roles or enable/disable accounts through `/admin/accounts/{id}
 | Claim a connection | Assigned member, when eligible | Same rules, or explicit administrative force |
 | Manage accounts, invitations, settings, usage | No | Yes |
 
-A device may be registered without a connection. An empty/null `group_id` in a move request drains and detaches it. Detached devices keep their key and address but have no route to an upstream.
+A device may be registered without a connection. An empty/null `group_id` in a move request selects automatic assignment. The next WireGuard activity uses its saved location preference to choose an upstream. Devices keep their key and address.
 
 ## Ownership and cleanup
 
@@ -60,7 +60,7 @@ Recent activity means authenticated device traffic, handshakes or keepalives, sa
 
 Connections are deleted after 15 minutes without authenticated device activity, including a 15-minute initial setup window. Admins can configure the timeout between three minutes and 24 hours. Logging in, joining, claiming or changing ownership does not reset that cleanup clock. Repeated UI actions therefore cannot hold an otherwise unused key.
 
-Cleanup follows normal drained deletion: stop the gateway, detach all devices, remove the connection, and release the key. A restart restores persisted activity/ownership timestamps. Disconnected devices remain unassigned until their owners choose another connection; reconnecting does not automatically allocate a key.
+Cleanup follows normal drained deletion: stop the gateway, detach all devices, remove the connection, and release the key. A restart restores persisted activity and ownership timestamps. Unassigned devices can automatically allocate or share a connection when WireGuard is active. The explicit device disconnect endpoint pauses automatic assignment until the device is connected or moved through the management API, or **Automatic** is selected in the location picker.
 
 ## Statistics and configuration
 

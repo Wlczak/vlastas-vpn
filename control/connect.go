@@ -17,7 +17,7 @@ func (a *Access) ConnectDevice(id, country, hostname string) (storage.Operation,
 	if err = a.deviceOwner(u, id); err != nil {
 		return storage.Operation{}, err
 	}
-	return a.m.connectDevice(id, strings.ToLower(strings.TrimSpace(country)), strings.TrimSpace(hostname), u.ID)
+	return a.m.connectDevice(id, country, hostname, u.ID)
 }
 
 func (m *Manager) connectDevice(did, country, hostname, actor string) (storage.Operation, error) {
@@ -31,6 +31,11 @@ func (m *Manager) connectDevice(did, country, hostname, actor string) (storage.O
 	if err != nil {
 		return zero, err
 	}
+	if m.blocked[did] || m.revoking[did] {
+		return zero, bad(409, "This device is no longer available.")
+	}
+	preference := normalizePreference(storage.LocationPreference{Country: country, Hostname: hostname})
+	country, hostname = preference.Country, preference.Hostname
 	catalog := m.catalog.View()
 	var relays []string
 	for _, relay := range catalog.Locations {
@@ -99,17 +104,7 @@ func (m *Manager) connectDevice(did, country, hostname, actor string) (storage.O
 			}
 			return zero, bad(409, "No servers are available for this location. Choose another location.")
 		}
-		used := make(map[string]bool)
-		for _, g := range s.Groups {
-			used[g.CredentialID] = true
-		}
-		var credential string
-		for _, c := range s.Credentials {
-			if !used[c.ID] {
-				credential = c.ID
-				break
-			}
-		}
+		credential := m.availableCredential()
 		location := relays[rand.IntN(len(relays))]
 		if credential == "" {
 			// A phone can change its own exclusive connection even with a full pool.
@@ -124,27 +119,58 @@ func (m *Manager) connectDevice(did, country, hostname, actor string) (storage.O
 			if !exclusive {
 				return zero, bad(409, "This location is busy. Choose another location or try again shortly.")
 			}
-			return m.groupActionLocked(g.ID, "location", location, actor)
-		} else {
-			now := m.now()
-			g := storage.Group{ID: id(), Name: location, CredentialID: credential, Location: location, Enabled: true,
-				OwnerID: actor, Automatic: true, CreatedAt: now, OwnedSince: now, OwnerActivity: now, LastActivity: now}
-			s.Groups = append(s.Groups, g)
-			s.Operations = append(s.Operations, storage.Operation{ID: id(), Kind: "start", GroupID: g.ID, Phase: "starting", ActorID: actor})
-			target = g.ID
+			d.LocationPreference = preference
+			return m.groupActionLocked(g.ID, "location", location, actor, &d)
+		}
+		target = m.stageAutomaticGroup(&s, credential, location, actor)
+	}
+	for i := range s.Devices {
+		if s.Devices[i].ID == did {
+			s.Devices[i].LocationPreference = preference
+			s.Devices[i].AutoConnectPaused = false
 		}
 	}
+	return m.queueConnect(s, d, target, actor, false)
+}
+
+func (m *Manager) availableCredential() string {
+	used := make(map[string]bool)
+	for _, g := range m.s.Groups {
+		used[g.CredentialID] = true
+	}
+	for _, c := range m.s.Credentials {
+		if !used[c.ID] {
+			return c.ID
+		}
+	}
+	return ""
+}
+
+func (m *Manager) stageAutomaticGroup(s *storage.Snapshot, credential, location, actor string) string {
+	now := m.now()
+	g := storage.Group{ID: id(), Name: location, CredentialID: credential, Location: location, Enabled: true,
+		OwnerID: actor, Automatic: true, CreatedAt: now, OwnedSince: now, OwnerActivity: now, LastActivity: now}
+	s.Groups = append(s.Groups, g)
+	s.Operations = append(s.Operations, storage.Operation{ID: id(), Kind: "start", GroupID: g.ID, Phase: "starting", ActorID: actor})
+	return g.ID
+}
+
+func (m *Manager) queueConnect(s storage.Snapshot, d storage.Device, target, actor string, automatic bool) (storage.Operation, error) {
 	phase := "waiting"
-	if target == d.GroupID {
-		if r := m.running[target]; r != nil && r.phase == "connected" {
+	if r := m.running[target]; r != nil && r.phase == "connected" {
+		if target == d.GroupID || (automatic && d.GroupID == "") {
 			phase = "completed"
+			m.setAssignment(&s, d, target)
 		}
 	}
-	op := storage.Operation{ID: id(), Kind: "connect", DeviceID: did, GroupID: d.GroupID, Target: target, Phase: phase,
+	op := storage.Operation{ID: id(), Kind: "connect", DeviceID: d.ID, GroupID: d.GroupID, Target: target, Phase: phase,
 		ActorID: actor, ResourceName: d.Name, CreatedAt: m.now()}
 	s.Operations = append(s.Operations, op)
 	if err := m.commit(s); err != nil {
-		return zero, err
+		return storage.Operation{}, err
+	}
+	if phase == "completed" && d.GroupID == "" {
+		m.applyAssignment(d, target)
 	}
 	if m.running[target] == nil {
 		m.running[target] = &runtime{phase: "starting"}
@@ -163,7 +189,7 @@ func (m *Manager) canAcceptConnect(gid string) bool {
 
 func (m *Manager) advanceConnect(i int, o storage.Operation) {
 	d, err := m.device(o.DeviceID)
-	if err != nil || m.blocked[o.DeviceID] {
+	if err != nil || m.blocked[o.DeviceID] || m.revoking[o.DeviceID] {
 		m.transition(i, "failed", "This device is no longer available.")
 		return
 	}
@@ -189,6 +215,15 @@ func (m *Manager) advanceConnect(i int, o storage.Operation) {
 	}
 	if d.GroupID == o.Target {
 		m.transition(i, "completed", "")
+		return
+	}
+	if d.GroupID == "" {
+		s := clone(m.s)
+		m.setAssignment(&s, d, o.Target)
+		s.Operations[i].Phase = "completed"
+		if m.commit(s) == nil {
+			m.applyAssignment(d, o.Target)
+		}
 		return
 	}
 	m.beginConnectDrain(i, d)
