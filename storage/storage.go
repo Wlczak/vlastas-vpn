@@ -38,6 +38,7 @@ type LocationPreference struct {
 	Hostname string `json:"hostname,omitempty"`
 }
 type Device struct {
+	LastSeen           time.Time          `json:"last_seen,omitzero"`
 	OwnerID            string             `json:"owner_id"`
 	Name               string             `json:"name"`
 	ID                 string             `json:"id"`

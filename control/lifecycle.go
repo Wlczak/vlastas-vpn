@@ -132,8 +132,7 @@ func (m *Manager) decorate(g *GroupStatus) {
 
 type DeviceStatus struct {
 	storage.Device
-	LastSeen time.Time `json:"last_seen,omitzero"`
-	Active   bool      `json:"active"`
+	Active bool `json:"active"`
 }
 
 func (m *Manager) unassign(s *storage.Snapshot, gid string) {

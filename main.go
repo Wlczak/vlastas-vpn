@@ -174,6 +174,9 @@ drain:
 	}
 	deadline.Stop()
 	poll.Stop()
+	if err := m.SampleActivity(); err != nil {
+		result = errors.Join(result, fmt.Errorf("save peer activity: %w", err))
+	}
 	m.Close()
 	listener.Close()
 	if err := m.FlushUsage(); err != nil {

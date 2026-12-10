@@ -1,9 +1,10 @@
 package control
 
 import (
-	"github.com/Wlczak/vlastas-vpn/routing"
 	"testing"
 	"time"
+
+	"github.com/Wlczak/vlastas-vpn/routing"
 )
 
 type reportingPeers struct {
@@ -43,7 +44,7 @@ func TestKeepaliveCountersRefreshActivityWithoutRoutedTraffic(t *testing.T) {
 		t.Fatal("keepalive did not prevent cleanup")
 	}
 	stored, err := m.repo.Load()
-	if err != nil || !stored.Groups[0].LastActivity.Equal(now) {
+	if err != nil || !stored.Groups[0].LastActivity.Equal(now) || !stored.Devices[0].LastSeen.Equal(now) {
 		t.Fatal("activity not persisted")
 	}
 	now = now.Add(3 * time.Minute)
@@ -60,5 +61,38 @@ func TestKeepaliveCountersRefreshActivityWithoutRoutedTraffic(t *testing.T) {
 	}
 	if !m.busy(g.ID) {
 		t.Fatal("inactive connection not cleaned up")
+	}
+}
+
+func TestDeviceLastSeenSurvivesRestart(t *testing.T) {
+	m, accounts, _, alice, _ := secured(t)
+	d, err := m.For(alice.ID).AddDevice(key(3), "", "", "Laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !d.LastSeen.IsZero() {
+		t.Fatal("device with no activity has a last seen timestamp")
+	}
+	now := time.Now()
+	m.now = func() time.Time { return now }
+	m.peers = &reportingPeers{values: []routing.PeerStats{{PublicKey: d.PublicKey, LastHandshake: now}}}
+	if err := m.SampleActivity(); err != nil {
+		t.Fatal(err)
+	}
+	m.Close()
+
+	dispatcher := routing.New()
+	t.Cleanup(func() { _ = dispatcher.Close() })
+	restored, err := New(m.repo, catalog{}, dispatcher, peers{}, nil, accounts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(restored.Close)
+	devices, err := restored.For(alice.ID).Devices()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(devices) != 1 || !devices[0].LastSeen.Equal(now) || devices[0].Active {
+		t.Fatalf("expected the saved timestamp and inactive status after restart, got %+v", devices)
 	}
 }

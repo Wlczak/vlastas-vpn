@@ -9,16 +9,25 @@ import (
 
 func (m *Manager) noteActivity(device string, at time.Time) {
 	m.activity[device] = at
-	for _, d := range m.s.Devices {
-		if d.ID != device || d.GroupID == "" {
+	for i := range m.s.Devices {
+		d := &m.s.Devices[i]
+		if d.ID != device {
 			continue
+		}
+		if at.After(d.LastSeen) {
+			d.LastSeen = at
+		}
+		if d.GroupID == "" {
+			return
 		}
 		for i := range m.s.Groups {
 			g := &m.s.Groups[i]
 			if g.ID == d.GroupID {
 				updateGroupActivity(g, d.OwnerID, at)
+				break
 			}
 		}
+		return
 	}
 }
 func updateGroupActivity(g *storage.Group, owner string, at time.Time) {

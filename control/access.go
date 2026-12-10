@@ -81,7 +81,7 @@ func (a *Access) Devices() ([]DeviceStatus, error) {
 	for _, d := range a.m.snapshot().Devices {
 		if u.Role == "admin" || d.OwnerID == u.ID {
 			seen := a.m.activity[d.ID]
-			out = append(out, DeviceStatus{Device: d, LastSeen: seen, Active: !a.m.blocked[d.ID] && !seen.IsZero() && a.m.now().Sub(seen) < ActiveWindow})
+			out = append(out, DeviceStatus{Device: d, Active: !a.m.blocked[d.ID] && !seen.IsZero() && a.m.now().Sub(seen) < ActiveWindow})
 		}
 	}
 	return out, nil
