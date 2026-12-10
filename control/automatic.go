@@ -1,6 +1,7 @@
 package control
 
 import (
+	"math/rand/v2"
 	"net/netip"
 	"strings"
 	"time"
@@ -72,6 +73,7 @@ func (m *Manager) autoConnectDevices() {
 
 func (m *Manager) autoConnectDevice(d storage.Device, locations []state.MullvadServerLocation, relays map[string]state.MullvadServerLocation, now time.Time) {
 	preference := d.LocationPreference
+	anyLocation := preference.Country == "" && preference.Hostname == ""
 	country, city := relayArea(preference.Hostname, relays)
 	if country == "" {
 		country = preference.Country
@@ -90,7 +92,8 @@ func (m *Manager) autoConnectDevice(d storage.Device, locations []state.MullvadS
 		return 0
 	}
 
-	target, best, connected := "", -1, false
+	var groups []string
+	best, connected := -1, false
 	for _, g := range m.s.Groups {
 		r := m.running[g.ID]
 		if !g.Enabled || r == nil {
@@ -106,23 +109,41 @@ func (m *Manager) autoConnectDevice(d storage.Device, locations []state.MullvadS
 		}
 		score := rank(host)
 		if score > best || (score == best && ready && !connected) {
-			target, best, connected = g.ID, score, ready
+			groups = groups[:0]
+			best, connected = score, ready
+		}
+		if score == best && ready == connected && (anyLocation || len(groups) == 0) {
+			groups = append(groups, g.ID)
 		}
 	}
-	credential, newRelay := m.availableCredential(), ""
+	credential := m.availableCredential()
+	var newRelays []string
 	if credential != "" {
+		bestRelay := best
 		for _, relay := range locations {
-			if score := rank(relay.Hostname); score > best && !now.Before(m.relayRetry[relay.Hostname]) {
-				newRelay, best = relay.Hostname, score
+			if now.Before(m.relayRetry[relay.Hostname]) {
+				continue
+			}
+			score := rank(relay.Hostname)
+			if score > bestRelay {
+				newRelays = newRelays[:0]
+				bestRelay = score
+			}
+			if score > best && score == bestRelay && (anyLocation || len(newRelays) == 0) {
+				newRelays = append(newRelays, relay.Hostname)
 			}
 		}
 	}
-	if target == "" && newRelay == "" {
+	if len(groups) == 0 && len(newRelays) == 0 {
 		return
 	}
 	s := clone(m.s)
-	if newRelay != "" {
-		target = m.stageAutomaticGroup(&s, credential, newRelay, d.OwnerID)
+	var target string
+	if len(newRelays) > 0 {
+		relay := newRelays[rand.IntN(len(newRelays))]
+		target = m.stageAutomaticGroup(&s, credential, relay, d.OwnerID)
+	} else {
+		target = groups[rand.IntN(len(groups))]
 	}
 	_, _ = m.queueConnect(s, d, target, d.OwnerID, true)
 }

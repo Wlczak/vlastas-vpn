@@ -93,3 +93,30 @@ func TestWireGuardActivityStartsPreferredRelayWithFreeKey(t *testing.T) {
 		t.Fatalf("preferred relay was not started: %+v %v", g, err)
 	}
 }
+
+func TestWireGuardActivityWithoutPreferenceVariesNewRelay(t *testing.T) {
+	first := ""
+	for range 64 {
+		m, repo, _, _, now := fixture(t)
+		m.catalog = connectCatalog{}
+		if _, err := m.createCredential("spare", key(1), "10.64.0.2", 0); err != nil {
+			t.Fatal(err)
+		}
+		d, err := m.addDevice(key(2), "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.peers = &reportingPeers{values: []routing.PeerStats{{PublicKey: d.PublicKey, LastHandshake: *now}}}
+		m.Tick()
+		if len(repo.s.Groups) != 1 {
+			t.Fatalf("expected one new group, got %d", len(repo.s.Groups))
+		}
+		location := repo.s.Groups[0].Location
+		if first == "" {
+			first = location
+		} else if location != first {
+			return
+		}
+	}
+	t.Fatalf("selected %q for all 64 new groups", first)
+}
