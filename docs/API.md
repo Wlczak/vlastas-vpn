@@ -23,6 +23,7 @@ Base path: `/api/v1`. Requests and responses use JSON with snake_case fields. ID
 | POST | `/devices/{id}/group` | `{group_id}` → drained move operation (`202`) |
 | POST | `/groups/{id}/claim` | Transfer eligible ownership without changing the route |
 | PATCH | `/devices/{id}` | `{name}` → rename a permitted device (`204`) |
+| POST | `/devices/{id}/connect` | `{country?, hostname?}` → reuse or provision an upstream and assign the device asynchronously (`202`) |
 | POST | `/devices/{id}/disconnect` | Detach an owned device and queue deletion if the previous group has no assigned devices (`202`) |
 | GET | `/credential-pool` | Available/total credential counts; no credential records |
 | GET/PATCH | `/admin/settings` | Read configuration / update `cleanup_timeout`, `public_endpoint` |
@@ -98,3 +99,5 @@ Mutations commit desired state before reconciling network operations. A crash ca
 - `POST /setLocation` accepts `{group_id, LocationHostname}` or `{group_id, location_hostname}` and returns an asynchronous operation (`202`).
 
 The current-location and set-location adapters allow omission of `group_id` only if exactly one group exists. The new group API is preferred.
+
+For a normal connection, call `POST /devices/{id}/connect`. An empty body object selects any location, a country code selects any relay in that country, and a hostname selects a specific relay. Poll the returned operation until it completes before starting the phone tunnel. For a `connect` operation, `target` is the group ID. The server may return a `location` operation when switching a group assigned solely to that device, in which case `group_id` identifies the destination. Device disconnect and group stop or deletion drain active flows for up to five seconds.

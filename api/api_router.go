@@ -257,6 +257,21 @@ func SetupApiRouter(r *gin.RouterGroup, m *control.Manager, accounts *auth.Servi
 		}
 		accepted(c, v)
 	})
+	r.POST("/devices/:id/connect", func(c *gin.Context) {
+		var q struct {
+			Country  string `json:"country"`
+			Hostname string `json:"hostname"`
+		}
+		if !body(c, &q) {
+			return
+		}
+		v, err := access(c, m).ConnectDevice(c.Param("id"), q.Country, q.Hostname)
+		if err != nil {
+			failure(c, err)
+			return
+		}
+		accepted(c, v)
+	})
 	r.POST("/devices/:id/disconnect", func(c *gin.Context) {
 		v, err := access(c, m).DisconnectDevice(c.Param("id"))
 		if err != nil {

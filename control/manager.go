@@ -211,7 +211,7 @@ func (m *Manager) busy(group string) bool {
 		if !pending(o) {
 			continue
 		}
-		if o.GroupID == group || (o.Kind == "move" && o.Target == group) {
+		if o.GroupID == group || ((o.Kind == "move" || o.Kind == "connect") && o.Target == group) {
 			return true
 		}
 	}
@@ -374,6 +374,9 @@ func (m *Manager) relayError() error {
 func (m *Manager) groupAction(gid, kind, target string, actor ...string) (storage.Operation, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.groupActionLocked(gid, kind, target, actor...)
+}
+func (m *Manager) groupActionLocked(gid, kind, target string, actor ...string) (storage.Operation, error) {
 	if err := m.mutable(); err != nil {
 		return storage.Operation{}, err
 	}
@@ -403,7 +406,11 @@ func (m *Manager) groupAction(gid, kind, target string, actor ...string) (storag
 	o := storage.Operation{CreatedAt: m.now(), ResourceName: g.Name, ID: id(), Kind: kind, GroupID: gid, Target: target, Phase: "starting", ActorID: uid}
 	if r != nil && r.gateway != nil {
 		o.Phase = "draining"
-		o.Deadline = m.now().Add(30 * time.Second)
+		drain := 30 * time.Second
+		if kind == "stop" || kind == "delete" {
+			drain = 5 * time.Second
+		}
+		o.Deadline = m.now().Add(drain)
 	} else if kind == "stop" || kind == "delete" {
 		o.Phase = "stopping"
 	}
@@ -577,6 +584,9 @@ func (m *Manager) queueDeviceMove(did, target, kind string, actor ...string) (st
 		uid = actor[0]
 	}
 	o := storage.Operation{CreatedAt: m.now(), ResourceName: d.Name, ActorID: uid, ID: id(), Kind: kind, DeviceID: did, GroupID: d.GroupID, Target: target, Phase: "draining", Deadline: m.now().Add(30 * time.Second)}
+	if kind == "disconnect" {
+		o.Deadline = m.now().Add(5 * time.Second)
+	}
 	s := clone(m.s)
 	s.Operations = append(s.Operations, o)
 	if err = m.commit(s); err != nil {
@@ -607,9 +617,21 @@ func (m *Manager) transition(index int, phase, detail string) bool {
 	s.Operations[index].Error = detail
 	return m.commit(s) == nil
 }
+func (m *Manager) beginConnectDrain(i int, d storage.Device) {
+	s := clone(m.s)
+	s.Operations[i].Phase = "draining"
+	s.Operations[i].Deadline = m.now().Add(30 * time.Second)
+	if m.commit(s) == nil {
+		m.dispatcher.BeginDeviceDrain(netip.MustParseAddr(d.Address))
+	}
+}
 func (m *Manager) advance(i int) {
 	o := m.s.Operations[i]
 	r := m.running[o.GroupID]
+	if o.Kind == "connect" && o.Phase == "waiting" {
+		m.advanceConnect(i, o)
+		return
+	}
 	if o.Phase == "draining" {
 		var ip netip.Addr
 		if o.DeviceID != "" {
@@ -623,7 +645,7 @@ func (m *Manager) advance(i int) {
 		if m.now().Before(o.Deadline) && m.dispatcher.Remaining(o.GroupID, ip) > 0 {
 			return
 		}
-		if o.Kind == "move" || o.Kind == "disconnect" {
+		if o.Kind == "move" || o.Kind == "disconnect" || o.Kind == "connect" {
 			d, _ := m.device(o.DeviceID)
 			s := clone(m.s)
 			for j := range s.Devices {
@@ -633,27 +655,8 @@ func (m *Manager) advance(i int) {
 			}
 			s.Operations[i].Phase = "completed"
 			cleanup := false
-			if o.Kind == "disconnect" {
-				occupied := false
-				for _, member := range s.Devices {
-					if member.GroupID == o.GroupID {
-						occupied = true
-						break
-					}
-				}
-				if !occupied {
-					for j := range s.Groups {
-						if s.Groups[j].ID == o.GroupID {
-							s.Groups[j].Enabled = false
-							s.Operations = append(s.Operations, storage.Operation{
-								ID: id(), Kind: "delete", GroupID: o.GroupID, Phase: "stopping",
-								ActorID: o.ActorID, ResourceName: s.Groups[j].Name, CreatedAt: m.now(),
-							})
-							cleanup = true
-							break
-						}
-					}
-				}
+			if o.Kind == "disconnect" || o.Kind == "connect" {
+				cleanup = m.queueEmptyGroupCleanup(&s, o.GroupID, o.ActorID, o.Kind == "connect")
 			}
 			// Persist the detach and queue cleanup under the same lock used by device joins.
 			if m.commit(s) == nil {

@@ -21,6 +21,7 @@ type Credential struct {
 	Port       uint16 `json:"port"`
 }
 type Group struct {
+	Automatic     bool      `json:"automatic,omitempty"`
 	OwnerID       string    `json:"owner_id"`
 	OwnedSince    time.Time `json:"owned_since"`
 	OwnerActivity time.Time `json:"owner_activity"`
