@@ -42,7 +42,7 @@ Go `html/template` escapes account-supplied values. HTMX 2.0.11 is vendored loca
 
 HTML mutations require a session, matching Origin when supplied, and the session CSRF token. Every action uses the existing account-aware control facade or authentication service; hiding a button does not grant authorization. The JSON API remains available unchanged apart from additive statistics/operation metadata and retention behavior. Screen totals are aggregated in SQLite before joining display metadata, so a year report does not load every five-minute bucket into the web handler.
 
-Pages are not cached, HTMX history snapshots are disabled, cookies are HttpOnly/SameSite, and a CSP permits local scripts/styles while disabling inline script execution. Polling slows to 15 seconds when idle and uses two seconds for pending work; it pauses while a dialog is open or the document is hidden. Secret completion dialogs refresh their lists after closing, and pending operations keep conflicting controls disabled.
+Pages are not cached, HTMX history snapshots are disabled, cookies are HttpOnly/SameSite, and a CSP permits local scripts/styles while disabling inline script execution. Device and location boards, statistics results, Mullvad key assignments, user and invitation lists, and API token lists refresh every five seconds. Refreshes pause while a dialog is open or the tab is hidden and leave editable forms and filters in place. Background refreshes do not renew the session idle timeout. Secret completion dialogs refresh their lists after closing, and pending operations keep conflicting controls disabled.
 
 ## Verification
 

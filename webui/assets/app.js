@@ -4,6 +4,10 @@
  let downloaded = false;
  const modal = document.getElementById('modal');
  const body = document.getElementById('dialog-body');
+ const polls = new WeakSet();
+ function pausePoll(target) {
+  return document.hidden || modal.open || target.querySelector(':focus-visible, form.htmx-request');
+ }
  function toast(message) { const el=document.getElementById('toast');el.textContent=message;el.hidden=false;clearTimeout(window.toastTimer);window.toastTimer=setTimeout(()=>el.hidden=true,5000); }
  function closeDialog(force=false) {
   if(!force && generated && body.querySelector('[data-client-config]') && !downloaded && !confirm('The private key has not been downloaded. Close and discard it?'))return;
@@ -76,15 +80,26 @@
  document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('.account-menu[open]').forEach(d=>d.open=false);});
  document.addEventListener('click',e=>{document.querySelectorAll('.account-menu[open]').forEach(d=>{if(!d.contains(e.target))d.open=false;});});
  window.addEventListener('beforeunload',event=>{if(generated&&!downloaded&&body.querySelector('[data-client-config]')){event.preventDefault();event.returnValue='';}});
- document.addEventListener('htmx:beforeSwap',event=>{if(event.detail.target.id==='app'&&generated&&!downloaded&&body.querySelector('[data-client-config]')&&!confirm('The private key has not been downloaded. Leave and discard it?'))event.detail.shouldSwap=false;});
- document.addEventListener('htmx:beforeRequest',event=>{if(event.detail.elt.matches('[data-poll]')&&(document.hidden||modal.open)){event.preventDefault();return;}if(event.detail.elt.matches('form'))event.detail.elt.querySelectorAll('button:not([type=button])').forEach(b=>b.disabled=true);});
+ document.addEventListener('htmx:beforeSwap',event=>{
+  const {target,xhr}=event.detail;
+  if(polls.has(xhr)&&(!target.isConnected||pausePoll(target))){event.preventDefault();return;}
+  if(target.id==='app'&&generated&&!downloaded&&body.querySelector('[data-client-config]')&&!confirm('The private key has not been downloaded. Leave and discard it?'))event.detail.shouldSwap=false;
+ });
+ document.addEventListener('htmx:beforeRequest',event=>{
+  const {elt,xhr}=event.detail;
+  if(elt.matches('[data-poll]')){
+   if(pausePoll(elt)){event.preventDefault();return;}
+   polls.add(xhr);
+  }
+  if(elt.matches('form'))elt.querySelectorAll('button:not([type=button])').forEach(b=>b.disabled=true);
+ });
  document.addEventListener('htmx:afterRequest',event=>{if(event.detail.elt.matches('form'))event.detail.elt.querySelectorAll('button:not([type=button])').forEach(b=>b.disabled=false);});
  document.addEventListener('htmx:afterSwap',event=>{
   if(event.detail.target.id==='dialog-body'){if(!modal.open)modal.showModal();const title=body.querySelector('#dialog-title');if(title)modal.setAttribute('aria-labelledby','dialog-title');}
   if(event.detail.target.id==='app')closeDialog(true);
   initContent();
  });
- document.addEventListener('htmx:responseError',event=>{toast(event.detail.xhr.status===403?'The form expired or permission was denied. Reload the page and try again.':'The request failed. Check your connection and try again.');});
- document.addEventListener('htmx:sendError',()=>toast('The server could not be reached. Your changes have not been confirmed.'));
+ document.addEventListener('htmx:responseError',event=>{if(!polls.has(event.detail.xhr))toast(event.detail.xhr.status===403?'The form expired or permission was denied. Reload the page and try again.':'The request failed. Check your connection and try again.');});
+ document.addEventListener('htmx:sendError',event=>{if(!polls.has(event.detail.xhr))toast('The server could not be reached. Your changes have not been confirmed.');});
  initContent();
 })();

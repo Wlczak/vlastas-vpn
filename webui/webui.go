@@ -62,7 +62,6 @@ type Page struct {
 	Unassigned                                                         []Device
 	Devices                                                            []Device
 	Operations                                                         []storage.Operation
-	Pending                                                            bool
 	Online, Available, Total, Days                                     int
 	Settings                                                           control.Settings
 	Credentials                                                        []storage.Credential
@@ -149,12 +148,17 @@ func Setup(r *gin.Engine, m *control.Manager, a *auth.Service, options ...api.Au
 	public.GET("/accept-invite", h.invitePage)
 	public.POST("/accept-invite", h.redeem)
 	secured := r.Group("")
-	secured.Use(h.headers, h.session)
+	secured.Use(h.headers, func(c *gin.Context) { h.session(c, true) })
 	secured.GET("/", func(c *gin.Context) { h.redirect(c, "/devices") })
 	for _, path := range []string{"devices", "locations", "usage", "settings", "users", "account"} {
 		secured.GET("/"+path, h.page)
 	}
-	secured.GET("/ui/board", h.board)
+	refresh := r.Group("/ui", h.headers, func(c *gin.Context) { h.session(c, false) })
+	refresh.GET("/board", h.board)
+	refresh.GET("/usage", func(c *gin.Context) { h.screen(c, "usage", "", "usage-results") })
+	refresh.GET("/keys", func(c *gin.Context) { h.screen(c, "settings", "keys", "keys") })
+	refresh.GET("/users", func(c *gin.Context) { h.screen(c, "users", "", "user-lists") })
+	refresh.GET("/tokens", func(c *gin.Context) { h.screen(c, "account", "tokens", "tokens") })
 	secured.GET("/ui/dialog/:kind", h.dialog)
 	secured.POST("/ui/action/:kind", h.action)
 	secured.POST("/logout", h.logout)
@@ -191,9 +195,15 @@ func (h *Handler) origin(c *gin.Context) bool {
 	}
 	return got == expected
 }
-func (h *Handler) session(c *gin.Context) {
+func (h *Handler) session(c *gin.Context, renew bool) {
 	raw, _ := c.Cookie(h.cookieName())
-	p, err := h.accounts.Authenticate(raw, "session")
+	var p auth.Principal
+	var err error
+	if renew {
+		p, err = h.accounts.Authenticate(raw, "session")
+	} else {
+		p, err = h.accounts.CheckSession(raw)
+	}
 	if err != nil {
 		loginPath := "/login"
 		if errors.Is(err, auth.ErrExpired) {
@@ -289,7 +299,7 @@ func (h *Handler) admin(c *gin.Context) bool {
 	return true
 }
 func (h *Handler) load(c *gin.Context) (Page, error) {
-	p := Page{Assignments: map[string]string{}, Principal: principal(c), Search: c.Query("q"), Section: c.DefaultQuery("section", "general"), Days: 30}
+	p := Page{Principal: principal(c), Search: c.Query("q")}
 	a := h.access(c)
 	groups, err := a.Groups()
 	if err != nil {
@@ -344,7 +354,6 @@ func (h *Handler) load(c *gin.Context) (Page, error) {
 	deviceBusy := map[string]bool{}
 	for _, o := range ops {
 		if o.Phase != "completed" && o.Phase != "failed" {
-			p.Pending = true
 			if o.DeviceID != "" {
 				deviceBusy[o.DeviceID] = true
 			} else {
@@ -366,7 +375,6 @@ func (h *Handler) load(c *gin.Context) (Page, error) {
 		}
 	}
 	for _, g := range groups {
-		p.Assignments[g.CredentialID] = g.Name
 		v := Group{GroupStatus: g, Owner: owner(g.OwnerID), Manage: g.OwnerID == p.Principal.ID || p.Principal.Role == "admin", Busy: busy[g.ID] || g.Pending}
 		if g.PendingPhase != "" {
 			v.Phase = g.PendingPhase
@@ -391,34 +399,78 @@ func (h *Handler) load(c *gin.Context) (Page, error) {
 	return p, nil
 }
 func (h *Handler) page(c *gin.Context) {
-	screen := strings.TrimPrefix(c.Request.URL.Path, "/")
+	h.screen(c, strings.TrimPrefix(c.Request.URL.Path, "/"), c.DefaultQuery("section", "general"), "page")
+}
+
+func (h *Handler) screen(c *gin.Context, screen, section, fragment string) {
 	if (screen == "usage" || screen == "settings" || screen == "users") && !h.admin(c) {
 		return
 	}
-	p, err := h.load(c)
-	if err != nil {
-		h.problem(c, errorCode(err), errorText(err))
-		return
-	}
-	p.Screen = screen
+	p := Page{Principal: principal(c), Screen: screen, Section: section}
+	a := h.access(c)
+	var err error
 	if c.Query("saved") == "1" {
 		p.Message = "Settings saved."
 	}
 	switch screen {
+	case "devices", "locations":
+		p, err = h.load(c)
+		p.Screen = screen
 	case "settings":
-		p.Settings, err = h.access(c).Settings()
-		if err == nil {
-			p.Credentials, err = h.access(c).Credentials()
+		if section == "keys" {
+			p.Credentials, err = a.Credentials()
+			if err == nil {
+				var groups []control.GroupStatus
+				groups, err = a.Groups()
+				p.Assignments = make(map[string]string, len(groups))
+				for _, g := range groups {
+					p.Assignments[g.CredentialID] = g.Name
+				}
+			}
+		} else {
+			p.Settings, err = a.Settings()
 		}
 	case "users":
-		p.Invitations, err = h.accounts.Invitations(p.Principal.ID)
+		p.Accounts, err = h.accounts.Accounts(p.Principal.ID)
+		if err == nil {
+			p.Invitations, err = h.accounts.Invitations(p.Principal.ID)
+		}
 	case "account":
-		p.Tokens, err = h.accounts.Tokens(p.Principal.ID)
+		if section == "tokens" {
+			p.Tokens, err = h.accounts.Tokens(p.Principal.ID)
+		}
 	case "usage":
-		resources, e := h.access(c).ReportingResources()
-		if e != nil {
-			h.problem(c, errorCode(e), errorText(e))
-			return
+		err = h.loadUsage(c, &p, fragment == "page")
+	}
+	if err != nil {
+		h.problem(c, errorCode(err), errorText(err))
+		return
+	}
+	h.render(c, 200, fragment, p)
+}
+
+func (h *Handler) loadUsage(c *gin.Context, p *Page, filters bool) error {
+	a := h.access(c)
+	p.DeviceID = c.Query("device_id")
+	p.UserID = c.Query("user_id")
+	p.GroupID = c.Query("group_id")
+	p.Days = 30
+	if raw := c.Query("days"); raw != "" {
+		days, err := strconv.Atoi(raw)
+		if err != nil {
+			return &control.Error{Code: 400, Message: "Choose a history range between 1 and 365 days."}
+		}
+		p.Days = days
+	}
+	if filters {
+		var err error
+		p.Accounts, err = h.accounts.Accounts(p.Principal.ID)
+		if err != nil {
+			return err
+		}
+		resources, err := a.ReportingResources()
+		if err != nil {
+			return err
 		}
 		for _, r := range resources {
 			label := r.Name
@@ -436,9 +488,6 @@ func (h *Handler) page(c *gin.Context) {
 				p.GroupOptions = append(p.GroupOptions, option)
 			}
 		}
-		p.DeviceID = c.Query("device_id")
-		p.UserID = c.Query("user_id")
-		p.GroupID = c.Query("group_id")
 		if p.DeviceID != "" {
 			found := false
 			for _, o := range p.DeviceOptions {
@@ -461,52 +510,40 @@ func (h *Handler) page(c *gin.Context) {
 				p.GroupOptions = append(p.GroupOptions, Option{p.GroupID, p.GroupID})
 			}
 		}
-		if raw := c.Query("days"); raw != "" {
-			p.Days, err = strconv.Atoi(raw)
-			if err != nil {
-				err = &control.Error{Code: 400, Message: "Choose a history range between 1 and 365 days."}
-			}
-		}
-		if err == nil {
-			var stats control.Statistics
-			stats, err = h.access(c).UsageReport(p.UserID, p.GroupID, p.DeviceID, p.Days)
-			p.UploadRate = stats.Live.UploadPerSecond
-			p.DownloadRate = stats.Live.DownloadPerSecond
-			rows := map[string]*UsageRow{}
-			for _, s := range stats.History {
-				key := s.DeviceID + "/" + s.UserID + "/" + s.GroupID
-				v := rows[key]
-				if v == nil {
-					v = &UsageRow{ID: s.DeviceID, Name: s.DeviceName, Removed: s.Removed, UserID: s.UserID, Username: s.Username, GroupID: s.GroupID, GroupName: s.GroupName}
-					rows[key] = v
-				}
-				v.Upload += s.Upload
-				v.Download += s.Download
-				p.Upload += s.Upload
-				p.Download += s.Download
-			}
-			for _, v := range rows {
-				p.Usage = append(p.Usage, *v)
-			}
-			sort.Slice(p.Usage, func(i, j int) bool {
-				return p.Usage[i].Upload+p.Usage[i].Download > p.Usage[j].Upload+p.Usage[j].Download
-			})
-		}
 	}
+	stats, err := a.UsageReport(p.UserID, p.GroupID, p.DeviceID, p.Days)
 	if err != nil {
-		h.problem(c, errorCode(err), errorText(err))
-		return
+		return err
 	}
-	h.render(c, 200, "page", p)
+	p.UploadRate = stats.Live.UploadPerSecond
+	p.DownloadRate = stats.Live.DownloadPerSecond
+	rows := map[string]*UsageRow{}
+	for _, s := range stats.History {
+		key := s.DeviceID + "/" + s.UserID + "/" + s.GroupID
+		v := rows[key]
+		if v == nil {
+			v = &UsageRow{ID: s.DeviceID, Name: s.DeviceName, Removed: s.Removed, UserID: s.UserID, Username: s.Username, GroupID: s.GroupID, GroupName: s.GroupName}
+			rows[key] = v
+		}
+		v.Upload += s.Upload
+		v.Download += s.Download
+		p.Upload += s.Upload
+		p.Download += s.Download
+	}
+	for _, v := range rows {
+		p.Usage = append(p.Usage, *v)
+	}
+	sort.Slice(p.Usage, func(i, j int) bool {
+		return p.Usage[i].Upload+p.Usage[i].Download > p.Usage[j].Upload+p.Usage[j].Download
+	})
+	return nil
 }
 func (h *Handler) board(c *gin.Context) {
-	p, err := h.load(c)
-	p.Screen = c.DefaultQuery("view", "devices")
-	if err != nil {
-		h.problem(c, errorCode(err), errorText(err))
-		return
+	screen := "devices"
+	if c.Query("view") == "locations" {
+		screen = "locations"
 	}
-	h.render(c, 200, "board", p)
+	h.screen(c, screen, "", "board-refresh")
 }
 func (h *Handler) loginPage(c *gin.Context) {
 	p := Page{Screen: "login"}

@@ -318,6 +318,15 @@ func (s *Service) issue(a Account, kind, name string, ttl time.Duration) (Token,
 	return Token{ID: id, Name: name, Token: raw, Expires: expires}, err
 }
 func (s *Service) Authenticate(raw, kind string) (Principal, error) {
+	return s.authenticate(raw, kind, true)
+}
+
+// CheckSession validates a browser session without extending its idle timeout.
+func (s *Service) CheckSession(raw string) (Principal, error) {
+	return s.authenticate(raw, "session", false)
+}
+
+func (s *Service) authenticate(raw, kind string, renew bool) (Principal, error) {
 	if len(raw) != 43 {
 		return Principal{}, fail(401, "authentication required")
 	}
@@ -350,7 +359,7 @@ func (s *Service) Authenticate(raw, kind string) (Principal, error) {
 		if subtle.ConstantTimeCompare([]byte(digest(p.CSRF)), []byte(csrfHash)) != 1 {
 			return Principal{}, fail(401, "invalid session")
 		}
-		if s.now().Add(25*time.Minute).Unix() > idle {
+		if renew && s.now().Add(25*time.Minute).Unix() > idle {
 			_, err = s.db.Exec("UPDATE auth_tokens SET idle_until=? WHERE id=?", min(s.now().Add(30*time.Minute).Unix(), expires), id)
 			if err != nil {
 				return Principal{}, err

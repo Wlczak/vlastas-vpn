@@ -130,7 +130,7 @@ func TestBrowserRolesCSRFAndEscaping(t *testing.T) {
 		t.Fatal("unauthenticated page exposed")
 	}
 	user, csrf := f.login(t, "alice")
-	for _, path := range []string{"/usage", "/settings", "/users", "/ui/dialog/invite", "/ui/dialog/credential", "/ui/dialog/delete-credential"} {
+	for _, path := range []string{"/usage", "/settings", "/users", "/ui/usage", "/ui/keys", "/ui/users", "/ui/dialog/invite", "/ui/dialog/credential", "/ui/dialog/delete-credential"} {
 		if w := f.request("GET", path, nil, user); w.Code != 403 {
 			t.Fatalf("user allowed %s: %d", path, w.Code)
 		}
@@ -173,6 +173,44 @@ func TestBrowserRolesCSRFAndEscaping(t *testing.T) {
 		if w.Code != 200 {
 			t.Fatalf("%s: %d %s", path, w.Code, w.Body.String())
 		}
+	}
+}
+
+func TestLiveRefreshFragmentsPreserveFiltersAndIdleTimeout(t *testing.T) {
+	f := newFixture(t)
+	cookie, _ := f.login(t, "admin")
+	root := f.manager.For(f.admin.ID)
+	for i, name := range []string{"Laptop", "Phone"} {
+		if _, err := root.AddDevice(testKey(byte(i+1)), "", "", name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	idle := time.Now().Add(10 * time.Minute).Unix()
+	if _, err := f.db.Database().Exec("UPDATE auth_tokens SET idle_until=? WHERE kind='session'", idle); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ path, id, includes, excludes string }{
+		{"/ui/board?q=Laptop", "board", "Laptop", "Phone"},
+		{"/ui/board?view=locations", "board", "Mullvad keys free", "Phone"},
+		{"/ui/usage?days=7&device_id=old-device", "usage-results", "days=7&amp;user_id=&amp;device_id=old-device", "<form"},
+		{"/ui/keys", "keys", "No registered keys", "<form"},
+		{"/ui/users", "user-lists", "Pending invitations", "<h1>"},
+		{"/ui/tokens", "tokens", "No personal tokens", "<h1>"},
+	} {
+		w := f.request("GET", tc.path, nil, cookie)
+		body := w.Body.String()
+		if w.Code != 200 || !strings.Contains(body, `id="`+tc.id+`"`) || !strings.Contains(body, `hx-trigger="every 5s"`) ||
+			!strings.Contains(body, tc.includes) || strings.Contains(body, tc.excludes) || strings.Contains(body, "<!doctype html>") {
+			t.Fatalf("%s did not return the expected live fragment: %d %s", tc.path, w.Code, body)
+		}
+	}
+	var savedIdle int64
+	if err := f.db.Database().QueryRow("SELECT idle_until FROM auth_tokens WHERE kind='session'").Scan(&savedIdle); err != nil || savedIdle != idle {
+		t.Fatalf("background refresh changed session idle expiry: %d, %v", savedIdle, err)
+	}
+	w := f.request("GET", "/settings?section=general", nil, cookie)
+	if w.Code != 200 || strings.Contains(w.Body.String(), "data-poll") {
+		t.Fatal("editable settings should be outside background polling")
 	}
 }
 func TestBrowserAuthAndLocalAssets(t *testing.T) {
