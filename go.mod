@@ -12,7 +12,7 @@ require (
 	github.com/joho/godotenv v1.5.1
 	golang.org/x/crypto v0.59.0
 	gvisor.dev/gvisor v0.0.0-20250503011706-39ed1f5ac29c
-	modernc.org/sqlite v1.62.0
+	modernc.org/sqlite v1.63.0
 )
 
 require (
