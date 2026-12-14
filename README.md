@@ -13,16 +13,16 @@ The API listens on `127.0.0.1:8080`, WireGuard on UDP `51821`, and SQLite data l
 
 For deployment, use `make prod` (or `make run`) behind an HTTPS reverse proxy and set `VVPN_PUBLIC_ORIGIN` to the public HTTPS origin. The production profile enforces secure sessions; the development profile explicitly allows HTTP sessions on a loopback listener. Both profiles build `bin/vlastas-vpn` and launch it with graceful signal handling. They use the same configuration and database, so bootstrap with the same environment as the intended launch profile.
 
-Use `make build` to build without launching and `make help` to list targets. Set configuration in `.env`, exported environment variables, or on the command line, for example `make dev VVPN_API_ADDR=127.0.0.1:8081 VVPN_WG_PORT=51822`. Override `GO` or `BIN` to select the Go command or binary path. Go 1.26.11 or newer and Make are required; `go run .` remains available for direct execution.
+Use `make build` to build without launching and `make help` to list targets. Set configuration in `.env`, exported environment variables, or on the command line, for example `make dev VVPN_API_ADDR=127.0.0.1:8081 VVPN_WG_PORT=51822`. Override `GO` or `BIN` to select the Go command or binary path. Go 1.26.12 or newer and Make are required; `go run .` remains available for direct execution.
 
-| Environment variable | Default | Purpose |
-| --- | --- | --- |
-| `VVPN_API_ADDR` | `127.0.0.1:8080` | Management HTTP listener |
-| `VVPN_WG_PORT` | `51821` | Shared client WireGuard UDP port |
-| `VVPN_DB_PATH` | `data/state.db` | SQLite database path |
-| `VVPN_PUBLIC_ORIGIN` | request origin | Canonical HTTPS browser origin when behind a reverse proxy |
-| `VVPN_ALLOW_INSECURE_HTTP` | `false` | Explicit local HTTP development mode; loopback only |
-| `DOWN_PRIVATE_KEY` | generated on first run | Optional initial server identity; must match persisted identity thereafter |
+| Environment variable       | Default                | Purpose                                                                    |
+| -------------------------- | ---------------------- | -------------------------------------------------------------------------- |
+| `VVPN_API_ADDR`            | `127.0.0.1:8080`       | Management HTTP listener                                                   |
+| `VVPN_WG_PORT`             | `51821`                | Shared client WireGuard UDP port                                           |
+| `VVPN_DB_PATH`             | `data/state.db`        | SQLite database path                                                       |
+| `VVPN_PUBLIC_ORIGIN`       | request origin         | Canonical HTTPS browser origin when behind a reverse proxy                 |
+| `VVPN_ALLOW_INSECURE_HTTP` | `false`                | Explicit local HTTP development mode; loopback only                        |
+| `DOWN_PRIVATE_KEY`         | generated on first run | Optional initial server identity; must match persisted identity thereafter |
 
 An optional `.env` is loaded without overriding existing environment variables. The API requires authentication. Bootstrap an administrator with `make bootstrap-admin`, redeem the invitation in the browser, and use a session or personal API token. See [account setup and permissions](docs/ACCOUNTS.md). SQLite contains upstream and server private keys; the database is created with mode `0600`. Protect its directory and backups too. Run one backend process per database.
 
