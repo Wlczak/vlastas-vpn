@@ -170,7 +170,7 @@ func (s *Store) migrate() error {
 		if err != nil {
 			return err
 		}
-		defer tx.Rollback()
+		defer func() { _ = tx.Rollback() }()
 		_, err = tx.Exec(`CREATE TABLE device_sessions (
  id TEXT PRIMARY KEY, device_id TEXT NOT NULL, user_id TEXT NOT NULL, group_id TEXT NOT NULL,
  started INTEGER NOT NULL, ended INTEGER, revision INTEGER NOT NULL, details BLOB NOT NULL

@@ -50,7 +50,7 @@ func (r *Recorder) readSessions(where string, args ...any) ([]routing.Session, e
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	sessions := []routing.Session{}
 	for rows.Next() {
 		var s routing.Session
