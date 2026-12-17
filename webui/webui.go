@@ -20,6 +20,7 @@ import (
 	"github.com/Wlczak/vlastas-vpn/api"
 	"github.com/Wlczak/vlastas-vpn/auth"
 	"github.com/Wlczak/vlastas-vpn/control"
+	"github.com/Wlczak/vlastas-vpn/routing"
 	"github.com/Wlczak/vlastas-vpn/storage"
 	"github.com/gin-gonic/gin"
 )
@@ -52,6 +53,7 @@ type UsageRow struct {
 	Upload, Download                               uint64
 }
 type Page struct {
+	Sessions                                                           []routing.Session
 	Traffic                                                            uint64
 	TrafficAvailable                                                   bool
 	DeviceOptions, GroupOptions                                        []Option
@@ -519,6 +521,12 @@ func (h *Handler) loadUsage(c *gin.Context, p *Page, filters bool) error {
 	p.UploadRate = stats.Live.UploadPerSecond
 	p.DownloadRate = stats.Live.DownloadPerSecond
 	p.FlowLimitDrops = stats.FlowLimitDrops
+	if p.DeviceID != "" {
+		p.Sessions, err = a.DeviceSessions(p.UserID, p.GroupID, p.DeviceID, p.Days)
+		if err != nil {
+			return err
+		}
+	}
 	rows := map[string]*UsageRow{}
 	for _, s := range stats.History {
 		key := s.DeviceID + "/" + s.UserID + "/" + s.GroupID

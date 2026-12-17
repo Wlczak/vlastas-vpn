@@ -117,7 +117,9 @@ func New(repo Repository, catalog Catalog, d *routing.Dispatcher, peers routing.
 			adopt(&m.s, admin, m.now())
 		}
 	}
-	m.initMetrics()
+	if err := m.initMetrics(); err != nil {
+		return nil, err
+	}
 	for i := range m.s.Operations {
 		if pending(m.s.Operations[i]) {
 			m.s.Operations[i].Phase = "failed"
@@ -145,6 +147,7 @@ func New(repo Repository, catalog Catalog, d *routing.Dispatcher, peers routing.
 		}
 		m.applyAssignment(dev, dev.GroupID)
 	}
+	m.dispatcher.RestoreAssignments()
 	return m, nil
 }
 func pending(o storage.Operation) bool { return o.Phase != "completed" && o.Phase != "failed" }
@@ -720,7 +723,11 @@ func (m *Manager) advance(i int) {
 		return
 	}
 	if o.Phase == "stopping" {
-		m.dispatcher.Detach(o.GroupID)
+		reason := "disconnected"
+		if o.Kind == "location" {
+			reason = "destination_changed"
+		}
+		m.dispatcher.Detach(o.GroupID, reason)
 		if r != nil && r.gateway != nil {
 			r.gateway.Close()
 			r.gateway = nil
@@ -802,7 +809,7 @@ func (m *Manager) advance(i int) {
 		r.phase = "connected"
 		r.applied = g.Location
 		r.err = ""
-		m.dispatcher.Attach(g.ID, gen, gateway)
+		m.dispatcher.Attach(g.ID, gen, gateway, l.Hostname)
 	}
 }
 func (m *Manager) BeginShutdown() {

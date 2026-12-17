@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"github.com/Wlczak/vlastas-vpn/metrics"
+	"github.com/Wlczak/vlastas-vpn/routing"
 	"net"
 	"net/netip"
 	"regexp"
@@ -27,12 +28,18 @@ type Statistics struct {
 	FlowLimitDrops       uint64           `json:"flow_limit_drops"`
 }
 
-func (m *Manager) initMetrics() {
+func (m *Manager) initMetrics() error {
 	if db, ok := m.repo.(interface{ Database() *sql.DB }); ok {
 		m.usage = metrics.New(db.Database())
+		sessions, err := m.usage.OpenSessions()
+		if err != nil {
+			return err
+		}
+		m.dispatcher.RestoreSessions(sessions)
 		m.usage.Observe(nil, m.now())
 		m.lastFlush = m.now()
 	}
+	return nil
 }
 func (a *Access) Settings() (Settings, error) {
 	_, done, err := a.lock(true)
@@ -146,6 +153,7 @@ func (m *Manager) Maintenance() error {
 			errs = append(errs, err)
 		}
 		m.usage.Observe(m.dispatcher.TakeUsage(), m.now())
+		m.usage.ObserveSessions(m.dispatcher.TakeSessions())
 		if m.now().Sub(m.lastFlush) >= time.Minute {
 			if err := m.usage.Flush(m.now()); err != nil {
 				errs = append(errs, bad(503, "usage persistence unavailable"))
@@ -166,6 +174,7 @@ func (m *Manager) FlushUsage() error {
 		return nil
 	}
 	m.usage.Observe(m.dispatcher.TakeUsage(), m.now())
+	m.usage.ObserveSessions(m.dispatcher.TakeSessions())
 	if err := m.usage.Flush(m.now()); err != nil {
 		return err
 	}
@@ -219,4 +228,23 @@ func (a *Access) TrafficTotals() (uint64, uint64, error) {
 		return 0, 0, bad(503, "usage repository unavailable")
 	}
 	return a.m.usage.Totals(a.m.now())
+}
+
+func (a *Access) DeviceSessions(user, group, device string, days int) ([]routing.Session, error) {
+	if device == "" || days < 1 || days > metrics.RetentionDays {
+		return nil, bad(400, "select a device and a history range of 1–365 days")
+	}
+	_, done, err := a.lock(true)
+	defer done()
+	if err != nil {
+		return nil, err
+	}
+	if a.m.usage == nil {
+		return nil, bad(503, "session history unavailable")
+	}
+	sessions, err := a.m.usage.Sessions(a.m.now(), user, group, device, days)
+	if err != nil {
+		return nil, bad(503, "session history unavailable")
+	}
+	return sessions, nil
 }

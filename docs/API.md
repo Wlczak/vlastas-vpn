@@ -28,6 +28,7 @@ Base path: `/api/v1`. Requests and responses use JSON with snake_case fields. ID
 | GET | `/credential-pool` | Available/total credential counts; no credential records |
 | GET/PATCH | `/admin/settings` | Read configuration / update `cleanup_timeout`, `public_endpoint` |
 | GET | `/admin/usage` | Per-device history (1–365 days; default 30) and filtered throughput/activity; admin only |
+| GET | `/admin/device-sessions` | Persisted device sessions and per-session usage and flow-limit drops. Admin only. |
 | GET | `/operations` | Operation history |
 | GET | `/operations/{id}` | Current operation progress |
 
@@ -103,3 +104,5 @@ Mutations commit desired state before reconciling network operations. A crash ca
 The current-location and set-location adapters allow omission of `group_id` only if exactly one group exists. The new group API is preferred.
 
 For a normal connection, call `POST /devices/{id}/connect`. An empty body object selects any location, a country code selects any relay in that country, and a hostname selects a specific relay. Poll the returned operation until it completes before starting the phone tunnel. For a `connect` operation, `target` is the group ID. The server may return a `location` operation when switching a group assigned solely to that device, in which case `group_id` identifies the destination. Device disconnect and group stop or deletion drain active flows for up to five seconds.
+
+`GET /admin/device-sessions` requires `device_id` and accepts optional `user_id`, `group_id`, and `days` (1–365, default 30). Results are newest first and include sessions overlapping the selected period. Usage and flow-limit drops cover the entire session. Sessions are saved with usage during the normal flush, and ended sessions are retained for one year.

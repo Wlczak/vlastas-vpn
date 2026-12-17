@@ -20,6 +20,7 @@ type assignment struct {
 	draining       bool
 	initial        []initialPacket
 	flowLimitDrops uint64
+	restored       bool
 }
 type initialPacket struct {
 	bytes []byte
@@ -33,6 +34,8 @@ const (
 )
 
 type route struct {
+	relay               string
+	session             *Session
 	device, user, group string
 	inflight            *sync.WaitGroup
 	generation          uint64
@@ -40,6 +43,7 @@ type route struct {
 	draining            bool
 }
 type queued struct {
+	session      *Session
 	device, user string
 	bytes        []byte
 	group        string
@@ -48,25 +52,27 @@ type queued struct {
 	epoch        uint64
 }
 type Dispatcher struct {
-	usage      map[usageKey]Usage
-	flows      map[flowKey]*flow
-	flowCounts map[netip.Addr]int
-	lastExpire time.Time
-	mu         sync.Mutex
-	devices    map[netip.Addr]assignment
-	groups     map[string]route
-	generation uint64
-	fragments  reassembly
-	output     chan queued
-	done       chan struct{}
-	events     chan tun.Event
-	once       sync.Once
-	now        func() time.Time
+	sessions      map[string]*Session
+	dirtySessions map[string]*Session
+	usage         map[usageKey]Usage
+	flows         map[flowKey]*flow
+	flowCounts    map[netip.Addr]int
+	lastExpire    time.Time
+	mu            sync.Mutex
+	devices       map[netip.Addr]assignment
+	groups        map[string]route
+	generation    uint64
+	fragments     reassembly
+	output        chan queued
+	done          chan struct{}
+	events        chan tun.Event
+	once          sync.Once
+	now           func() time.Time
 }
 
 func New() *Dispatcher { return NewWithClock(time.Now) }
 func NewWithClock(now func() time.Time) *Dispatcher {
-	d := &Dispatcher{usage: map[usageKey]Usage{}, flows: map[flowKey]*flow{}, flowCounts: map[netip.Addr]int{}, devices: map[netip.Addr]assignment{}, groups: map[string]route{}, output: make(chan queued, 256), done: make(chan struct{}), events: make(chan tun.Event, 1), now: now}
+	d := &Dispatcher{sessions: map[string]*Session{}, dirtySessions: map[string]*Session{}, usage: map[usageKey]Usage{}, flows: map[flowKey]*flow{}, flowCounts: map[netip.Addr]int{}, devices: map[netip.Addr]assignment{}, groups: map[string]route{}, output: make(chan queued, 256), done: make(chan struct{}), events: make(chan tun.Event, 1), now: now}
 	d.events <- tun.EventUp
 	return d
 }
@@ -84,7 +90,17 @@ func (d *Dispatcher) Assign(id, group string, ip netip.Addr, owner ...string) {
 	if previous.ID == id {
 		next.flowLimitDrops = previous.flowLimitDrops
 	}
+	if previous.Group != "" && previous.Group != group {
+		reason := "destination_changed"
+		if group == "" {
+			reason = "disconnected"
+		}
+		d.endSession(previous.ID, d.now(), reason)
+	}
 	d.devices[ip] = next
+	if g, ready := d.groups[group]; ready {
+		d.touchSession(next, g, d.now(), false)
+	}
 	d.mu.Unlock()
 	if group != "" && previous.ID == id && previous.Group == "" {
 		now := d.now()
@@ -99,6 +115,7 @@ func (d *Dispatcher) Revoke(ip netip.Addr) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.forget(ip)
+	d.endSession(d.devices[ip].ID, d.now(), "disconnected")
 	delete(d.devices, ip)
 }
 func (d *Dispatcher) Generation() uint64 {
@@ -107,12 +124,30 @@ func (d *Dispatcher) Generation() uint64 {
 	d.generation++
 	return d.generation
 }
-func (d *Dispatcher) Attach(id string, generation uint64, g vpn.PacketGateway) {
+func (d *Dispatcher) Attach(id string, generation uint64, g vpn.PacketGateway, relay ...string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.groups[id] = route{generation: generation, gateway: g, inflight: &sync.WaitGroup{}}
+	r := route{generation: generation, gateway: g, inflight: &sync.WaitGroup{}}
+	if len(relay) != 0 {
+		r.relay = relay[0]
+	}
+	d.groups[id] = r
+	for ip, a := range d.devices {
+		if a.Group != id {
+			continue
+		}
+		if a.restored {
+			a.restored = false
+			d.devices[ip] = a
+			if s := d.sessions[a.ID]; s != nil && (s.GroupID != id || s.Relay != r.relay) {
+				d.endSession(a.ID, d.now(), "destination_changed")
+			}
+			continue
+		}
+		d.touchSession(a, r, d.now(), false)
+	}
 }
-func (d *Dispatcher) Detach(id string) {
+func (d *Dispatcher) Detach(id string, reason ...string) {
 	d.mu.Lock()
 	g := d.groups[id]
 	delete(d.groups, id)
@@ -123,6 +158,9 @@ func (d *Dispatcher) Detach(id string) {
 	}
 	for ip, a := range d.devices {
 		if a.Group == id {
+			if len(reason) != 0 {
+				d.endSession(a.ID, d.now(), reason[0])
+			}
 			d.forget(ip)
 		}
 	}
@@ -142,6 +180,7 @@ func (d *Dispatcher) forward(b []byte, epoch uint64) {
 	defer g.inflight.Done()
 	if err := g.gateway.Send(packet); err == nil {
 		d.mu.Lock()
+		d.sessionTraffic(g.session, uint64(len(packet)), 0)
 		d.recordUsage(g.device, g.user, g.group, uint64(len(packet)), 0)
 		d.mu.Unlock()
 	}
@@ -177,6 +216,7 @@ func (d *Dispatcher) prepare(b []byte, epoch uint64) (route, []byte, bool) {
 	if !ok {
 		return route{}, nil, false
 	}
+	g.session = d.touchSession(a, g, d.now(), true)
 	if !d.admit(p, a, g) {
 		return route{}, nil, false
 	}
@@ -204,13 +244,14 @@ func (d *Dispatcher) Receive(group string, generation uint64, b []byte) {
 	if !ok || a.Group != group {
 		return
 	}
-	if !d.reply(p, group, generation) {
+	session, ok := d.reply(p, group, generation)
+	if !ok {
 		return
 	}
 	select {
 	case <-d.done:
 		return
-	case d.output <- queued{device: a.ID, user: a.Owner, bytes: append([]byte(nil), b...), group: group, generation: generation, ip: p.dst, epoch: a.epoch}:
+	case d.output <- queued{session: session, device: a.ID, user: a.Owner, bytes: append([]byte(nil), b...), group: group, generation: generation, ip: p.dst, epoch: a.epoch}:
 	default:
 	}
 }
@@ -230,6 +271,7 @@ func (d *Dispatcher) Read(bufs [][]byte, sizes []int, offset int) (int, error) {
 			a, exists := d.devices[p.ip]
 			valid := ok && exists && g.generation == p.generation && a.Group == p.group && a.epoch == p.epoch
 			if valid {
+				d.sessionTraffic(p.session, 0, uint64(len(p.bytes)))
 				d.recordUsage(p.device, p.user, p.group, 0, uint64(len(p.bytes)))
 			}
 			d.mu.Unlock()

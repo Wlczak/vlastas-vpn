@@ -170,6 +170,16 @@ func TestDeviceFlowLimitIsolatedUntilReassignment(t *testing.T) {
 		t.Fatalf("flow limit drops = %d and %d, want 1 and 0", firstDrops, secondDrops)
 	}
 
+	for _, session := range d.TakeSessions() {
+		want := uint64(0)
+		if session.DeviceID == "first" {
+			want = 1
+		}
+		if session.FlowLimitDrops != want {
+			t.Fatalf("session %s drops = %d, want %d", session.DeviceID, session.FlowLimitDrops, want)
+		}
+	}
+
 	d.Assign("first", group, first)
 	d.Forward(blocked)
 	if len(g.packets) != sent+2 || d.Remaining(group, first) != 1 {

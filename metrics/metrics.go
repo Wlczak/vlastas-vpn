@@ -32,15 +32,16 @@ type Series struct {
 }
 type pair struct{ user, group, device string }
 type Recorder struct {
-	byPair   map[pair]Live
-	inflight []routing.Usage
-	mu       sync.Mutex
-	db       *sql.DB
-	pending  []routing.Usage
-	batch    string
-	batchAt  time.Time
-	last     time.Time
-	live     Live
+	pendingSessions, inflightSessions []routing.Session
+	byPair                            map[pair]Live
+	inflight                          []routing.Usage
+	mu                                sync.Mutex
+	db                                *sql.DB
+	pending                           []routing.Usage
+	batch                             string
+	batchAt                           time.Time
+	last                              time.Time
+	live                              Live
 }
 
 func New(db *sql.DB) *Recorder { return &Recorder{db: db} }
@@ -86,6 +87,7 @@ func (r *Recorder) Flush(now time.Time) error {
 		r.batchAt = now
 		r.inflight = r.pending
 		r.pending = nil
+		r.inflightSessions, r.pendingSessions = r.pendingSessions, nil
 	}
 	tx, err := r.db.Begin()
 	if err != nil {
@@ -101,6 +103,9 @@ func (r *Recorder) Flush(now time.Time) error {
 		return err
 	}
 	if n != 0 {
+		if err := saveSessions(tx, r.inflightSessions); err != nil {
+			return err
+		}
 		for _, s := range r.inflight {
 			if _, err = tx.Exec(`INSERT INTO usage_buckets VALUES(?,?,?,?,?,?) ON CONFLICT(bucket,device_id,user_id,group_id) DO UPDATE SET upload=upload+excluded.upload,download=download+excluded.download`, s.Bucket, s.DeviceID, s.UserID, s.GroupID, s.Upload, s.Download); err != nil {
 				return err
@@ -111,6 +116,7 @@ func (r *Recorder) Flush(now time.Time) error {
 		return err
 	}
 	r.inflight = nil
+	r.inflightSessions = nil
 	r.batch = ""
 	return nil
 }

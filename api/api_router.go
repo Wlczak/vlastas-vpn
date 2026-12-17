@@ -352,6 +352,19 @@ func SetupApiRouter(r *gin.RouterGroup, m *control.Manager, accounts *auth.Servi
 		}
 		c.JSON(200, v)
 	})
+	r.GET("/admin/device-sessions", func(c *gin.Context) {
+		days, err := strconv.Atoi(c.DefaultQuery("days", "30"))
+		if err != nil {
+			failure(c, &control.Error{Code: 400, Message: "invalid days"})
+			return
+		}
+		sessions, err := access(c, m).DeviceSessions(c.Query("user_id"), c.Query("group_id"), c.Query("device_id"), days)
+		if err != nil {
+			failure(c, err)
+			return
+		}
+		c.JSON(200, sessions)
+	})
 	legacyRoutes(r, m)
 	return r
 }

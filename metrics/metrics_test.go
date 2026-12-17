@@ -52,6 +52,8 @@ func TestFailedFlushKeepsFrozenBatchAndNewSamples(t *testing.T) {
 		return routing.Usage{Bucket: now.Unix(), DeviceID: "d", UserID: "u", GroupID: "g", Upload: n}
 	}
 	r.Observe([]routing.Usage{sample(10)}, now)
+	session := routing.Session{ID: "session", DeviceID: "d", UserID: "u", GroupID: "g", StartedAt: now, LastActivity: now, FlowLimitDrops: 1, Revision: 1}
+	r.ObserveSessions([]routing.Session{session})
 	if _, err = s.Database().Exec("CREATE TRIGGER reject_usage BEFORE INSERT ON usage_buckets BEGIN SELECT RAISE(FAIL,'unavailable'); END"); err != nil {
 		t.Fatal(err)
 	}
@@ -59,6 +61,9 @@ func TestFailedFlushKeepsFrozenBatchAndNewSamples(t *testing.T) {
 		t.Fatal("write failure ignored")
 	}
 	r.Observe([]routing.Usage{sample(20)}, now.Add(time.Second))
+	session.FlowLimitDrops = 3
+	session.Revision++
+	r.ObserveSessions([]routing.Session{session})
 	if _, err = s.Database().Exec("DROP TRIGGER reject_usage"); err != nil {
 		t.Fatal(err)
 	}
@@ -71,5 +76,10 @@ func TestFailedFlushKeepsFrozenBatchAndNewSamples(t *testing.T) {
 	v, err := r.History(now, "", "")
 	if err != nil || len(v) != 1 || v[0].Upload != 30 {
 		t.Fatal("retry lost or duplicated samples")
+	}
+	reopened := New(s.Database())
+	sessions, err := reopened.OpenSessions()
+	if err != nil || len(sessions) != 1 || sessions[0].FlowLimitDrops != 3 {
+		t.Fatalf("retry lost or duplicated persisted session drops: %+v, %v", sessions, err)
 	}
 }

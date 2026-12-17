@@ -17,6 +17,7 @@ type flowKey struct {
 func (k flowKey) reverse() flowKey { return flowKey{k.dst, k.src, k.dp, k.sp, k.proto} }
 
 type flow struct {
+	session    *Session
 	group      string
 	generation uint64
 	last       time.Time
@@ -103,6 +104,10 @@ func (d *Dispatcher) admit(p packet, a assignment, g route) bool {
 		}
 		if d.flowCounts[p.src] >= 4096 {
 			a.flowLimitDrops++
+			if g.session != nil {
+				g.session.FlowLimitDrops++
+				d.markSession(g.session)
+			}
 			d.devices[p.src] = a
 			return false
 		}
@@ -126,6 +131,7 @@ func (d *Dispatcher) admit(p packet, a assignment, g route) bool {
 			}
 		}
 	}
+	f.session = g.session
 	f.last = now
 	return true
 }
@@ -139,25 +145,25 @@ func (d *Dispatcher) FlowLimitDrops(ip netip.Addr, id string) uint64 {
 	return a.flowLimitDrops
 }
 
-func (d *Dispatcher) reply(p packet, group string, generation uint64) bool {
+func (d *Dispatcher) reply(p packet, group string, generation uint64) (*Session, bool) {
 	now := d.now()
 	d.expire(now)
 	// ICMP errors quote the original, pre-NAT IP header and at least 8 bytes.
 	if p.proto == 1 && len(p.payload) >= 8 && (p.payload[0] == 3 || p.payload[0] == 11 || p.payload[0] == 12) {
 		if checksum(p.payload) != 0 {
-			return false
+			return nil, false
 		}
 		b := p.payload[8:]
 		if len(b) < 28 || b[0]>>4 != 4 {
-			return false
+			return nil, false
 		}
 		h := int(b[0]&15) * 4
 		if h < 20 || len(b) < h+8 {
-			return false
+			return nil, false
 		}
 		k := flowKey{src: netip.AddrFrom4([4]byte(b[12:16])), dst: netip.AddrFrom4([4]byte(b[16:20])), proto: b[9]}
 		if k.src != p.dst {
-			return false
+			return nil, false
 		}
 		if k.proto == 1 {
 			k.sp = binary.BigEndian.Uint16(b[h+4 : h+6])
@@ -167,15 +173,18 @@ func (d *Dispatcher) reply(p packet, group string, generation uint64) bool {
 			k.dp = binary.BigEndian.Uint16(b[h+2 : h+4])
 		}
 		f := d.flows[k]
-		return f != nil && f.group == group && f.generation == generation
+		if f == nil || f.group != group || f.generation != generation {
+			return nil, false
+		}
+		return f.session, true
 	}
 	k, ok := transport(p)
 	if !ok {
-		return false
+		return nil, false
 	}
 	if p.proto == 1 {
 		if p.payload[0] != 0 {
-			return false
+			return nil, false
 		}
 		k = flowKey{src: p.dst, dst: p.src, sp: k.sp, dp: k.dp, proto: 1}
 	} else {
@@ -183,12 +192,12 @@ func (d *Dispatcher) reply(p packet, group string, generation uint64) bool {
 	}
 	f := d.flows[k]
 	if f == nil || f.group != group || f.generation != generation {
-		return false
+		return nil, false
 	}
 	if p.proto == 6 {
 		result := f.tcp.UpdateStateReply(header.TCP(p.payload), len(p.payload)-int(p.payload[12]>>4)*4)
 		if result == tcpconntrack.ResultDrop {
-			return false
+			return nil, false
 		}
 		if result >= tcpconntrack.ResultReset {
 			d.removeFlow(k)
@@ -198,7 +207,7 @@ func (d *Dispatcher) reply(p packet, group string, generation uint64) bool {
 		d.removeFlow(k)
 	}
 	f.last = now
-	return true
+	return f.session, true
 }
 func (d *Dispatcher) BeginGroupDrain(group string) {
 	d.mu.Lock()

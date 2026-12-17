@@ -28,6 +28,9 @@ func (r *Recorder) Prune(now time.Time) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	cutoff := now.Add(-RetentionDays * 24 * time.Hour).Unix()
+	if _, err = tx.Exec("DELETE FROM device_sessions WHERE ended<?", time.Unix(cutoff, 0).UnixNano()); err != nil {
+		return err
+	}
 	if _, err = tx.Exec("DELETE FROM usage_buckets WHERE bucket<?", cutoff); err != nil {
 		return err
 	}

@@ -1,6 +1,7 @@
 package control
 
 import (
+	"net/netip"
 	"time"
 
 	"github.com/Wlczak/vlastas-vpn/routing"
@@ -77,6 +78,7 @@ func (m *Manager) observePeerActivity() error {
 		last := m.previousHandshake[d.ID]
 		if p.ReceiveBytes > m.previousRx[d.ID] || p.LastHandshake.After(last) {
 			m.noteActivity(d.ID, m.now())
+			m.dispatcher.PeerActivity(netip.MustParseAddr(d.Address), d.ID, m.now())
 		}
 		m.previousRx[d.ID] = p.ReceiveBytes
 		m.previousHandshake[d.ID] = p.LastHandshake

@@ -109,7 +109,7 @@ func (s *Store) migrate() error {
 	if err := s.db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version > 3 {
+	if version > 4 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	_, err := s.db.Exec(`
@@ -160,6 +160,26 @@ func (s *Store) migrate() error {
  PRAGMA user_version=3;`)
 		if e != nil {
 			return e
+		}
+		if e = tx.Commit(); e != nil {
+			return e
+		}
+	}
+	if version < 4 {
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		_, err = tx.Exec(`CREATE TABLE device_sessions (
+ id TEXT PRIMARY KEY, device_id TEXT NOT NULL, user_id TEXT NOT NULL, group_id TEXT NOT NULL,
+ started INTEGER NOT NULL, ended INTEGER, revision INTEGER NOT NULL, details BLOB NOT NULL
+);
+CREATE INDEX device_sessions_history ON device_sessions(device_id, started);
+CREATE INDEX device_sessions_expiry ON device_sessions(ended);
+PRAGMA user_version=4;`)
+		if err != nil {
+			return err
 		}
 		return tx.Commit()
 	}

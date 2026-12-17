@@ -3118,6 +3118,34 @@
         ]
       }
     },
+    "/admin/device-sessions": {
+      "get": {
+        "summary": "List persisted sessions for a device (admin only)",
+        "x-required-role": "admin",
+        "security": [{"bearerAuth": []}],
+        "parameters": [
+          {"name": "device_id", "in": "query", "required": true, "schema": {"type": "string"}},
+          {"name": "user_id", "in": "query", "schema": {"type": "string"}},
+          {"name": "group_id", "in": "query", "schema": {"type": "string"}},
+          {"name": "days", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 365, "default": 30}}
+        ],
+        "responses": {
+          "200": {"description": "Sessions ordered newest first", "content": {"application/json": {
+            "schema": {"type": "array", "items": {"type": "object", "properties": {
+              "id": {"type": "string"}, "device_id": {"type": "string"}, "user_id": {"type": "string"},
+              "group_id": {"type": "string"}, "relay": {"type": "string"},
+              "started_at": {"type": "string", "format": "date-time"},
+              "last_activity": {"type": "string", "format": "date-time"},
+              "ended_at": {"type": "string", "format": "date-time"},
+              "end_reason": {"type": "string", "enum": ["offline", "disconnected", "destination_changed"]},
+              "upload": {"type": "integer"}, "download": {"type": "integer"}, "flow_limit_drops": {"type": "integer"}
+            }}}
+          }}},
+          "400": {"description": "Invalid filters"},
+          "403": {"description": "Administrator required"}
+        }
+      }
+    },
     "/admin/usage": {
       "get": {
         "summary": "Attributed per-device usage and current activity",
