@@ -70,6 +70,7 @@ type Page struct {
 	Invitations                                                        []auth.Invitation
 	Usage                                                              []UsageRow
 	Upload, Download                                                   uint64
+	FlowLimitDrops                                                     uint64
 	UploadRate, DownloadRate                                           float64
 }
 
@@ -517,6 +518,7 @@ func (h *Handler) loadUsage(c *gin.Context, p *Page, filters bool) error {
 	}
 	p.UploadRate = stats.Live.UploadPerSecond
 	p.DownloadRate = stats.Live.DownloadPerSecond
+	p.FlowLimitDrops = stats.FlowLimitDrops
 	rows := map[string]*UsageRow{}
 	for _, s := range stats.History {
 		key := s.DeviceID + "/" + s.UserID + "/" + s.GroupID

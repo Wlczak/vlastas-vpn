@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/Wlczak/vlastas-vpn/metrics"
 	"net"
+	"net/netip"
 	"regexp"
 	"strconv"
 	"time"
@@ -23,6 +24,7 @@ type Statistics struct {
 	AssignedDevices      int              `json:"assigned_devices"`
 	Connections          int              `json:"connections"`
 	AvailableCredentials int              `json:"available_credentials"`
+	FlowLimitDrops       uint64           `json:"flow_limit_drops"`
 }
 
 func (m *Manager) initMetrics() {
@@ -120,6 +122,7 @@ func (a *Access) statistics(user, group, device string, days int, aggregate bool
 	out := Statistics{Live: m.usage.LiveForDevice(user, group, device), History: history, Connections: len(s.Groups), AvailableCredentials: len(s.Credentials) - len(s.Groups)}
 	for _, d := range s.Devices {
 		if (user == "" || d.OwnerID == user) && (group == "" || d.GroupID == group) && (device == "" || d.ID == device) {
+			out.FlowLimitDrops += m.dispatcher.FlowLimitDrops(netip.MustParseAddr(d.Address), d.ID)
 			if d.GroupID != "" {
 				out.AssignedDevices++
 			}

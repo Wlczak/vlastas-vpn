@@ -123,6 +123,69 @@ func TestTCPDrainWaitsForBothFINsAndACKs(t *testing.T) {
 	}
 }
 
+func TestDeviceFlowLimitIsolatedUntilReassignment(t *testing.T) {
+	const (
+		group = "shared"
+		limit = 4096
+		dst   = "8.8.8.8"
+	)
+	now := time.Now()
+	d := NewWithClock(func() time.Time { return now })
+	t.Cleanup(func() { _ = d.Close() })
+	g := &fakeGateway{}
+	first := netip.MustParseAddr("10.1.0.2")
+	second := netip.MustParseAddr("10.1.0.3")
+	d.Assign("first", group, first)
+	d.Assign("second", group, second)
+	d.Attach(group, 1, g)
+
+	for port := uint16(1); port <= limit; port++ {
+		d.Forward(tcp(first.String(), dst, port, 443, 100, 0, 0x02))
+		d.Receive(group, 1, tcp(dst, first.String(), 443, port, 500, 101, 0x12))
+		select {
+		case <-d.output:
+		default:
+			t.Fatalf("TCP handshake reply dropped for port %d", port)
+		}
+		d.Forward(tcp(first.String(), dst, port, 443, 101, 501, 0x10))
+	}
+
+	// Advance past the incomplete TCP flow timeout without closing the sessions.
+	now = now.Add(3 * time.Minute)
+	if got := d.Remaining(group, first); got != limit {
+		t.Fatalf("first device has %d tracked flows, want %d", got, limit)
+	}
+	blocked := tcp(first.String(), dst, limit+1, 443, 100, 0, 0x02)
+	sent := len(g.packets)
+	d.Forward(blocked)
+	if len(g.packets) != sent {
+		t.Fatal("first device opened another flow at its limit")
+	}
+
+	d.Forward(tcp(second.String(), dst, limit+1, 443, 100, 0, 0x02))
+	if len(g.packets) != sent+1 {
+		t.Fatal("first device's flow limit blocked the second device")
+	}
+	if firstDrops, secondDrops := d.FlowLimitDrops(first, "first"), d.FlowLimitDrops(second, "second"); firstDrops != 1 || secondDrops != 0 {
+		t.Fatalf("flow limit drops = %d and %d, want 1 and 0", firstDrops, secondDrops)
+	}
+
+	d.Assign("first", group, first)
+	d.Forward(blocked)
+	if len(g.packets) != sent+2 || d.Remaining(group, first) != 1 {
+		t.Fatal("first device could not open a new flow after reassignment")
+	}
+	if got := d.FlowLimitDrops(first, "first"); got != 1 {
+		t.Fatalf("flow limit drops after reassignment = %d, want 1", got)
+	}
+	d.Receive(group, 1, tcp(dst, second.String(), 443, limit+1, 500, 101, 0x12))
+	select {
+	case <-d.output:
+	default:
+		t.Fatal("reassigning the first device interrupted the second device's flow")
+	}
+}
+
 func echo(src, dst string, kind byte, sequence uint16) []byte {
 	b := udp(src, dst, 0)
 	b[9] = 1

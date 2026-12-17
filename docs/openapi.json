@@ -3895,6 +3895,11 @@
           "available_credentials": {
             "type": "integer",
             "minimum": 0
+          },
+          "flow_limit_drops": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Live packet drops at the per-device flow limit for devices matching the current ID filters."
           }
         }
       }

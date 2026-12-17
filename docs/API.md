@@ -45,6 +45,8 @@ A device move leaves its current `group_id` unchanged during the drain; the oper
 
 `GET /admin/usage` accepts optional `user_id`, `group_id`, `device_id`, and `days` (1–365, default 30). History retains five-minute bucket attribution to all three IDs. Entries include `device_name`, `username`, `group_name` and a `removed` device flag, with upload/download byte counts. Live throughput uses the same ID filters. Upload is client to upstream; download is upstream to client. Routed IPv4 bytes exclude WireGuard overhead.
 
+`flow_limit_drops` counts packets dropped at the per-device flow limit for devices matching the current ID filters. This live counter is independent of `days` and resets when a device's route is revoked or the server restarts.
+
 Device and location removal does not cascade-delete usage or its display identity. Reports enforce the requested period within a one-year maximum; weekly cleanup deletes expired history. Names can change or be reused, so original IDs remain the reporting identity. See [archival storage behavior](ARCHIVAL.md).
 
 ## Account endpoints

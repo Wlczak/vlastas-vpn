@@ -14,11 +14,12 @@ import (
 )
 
 type assignment struct {
-	ID, Group string
-	Owner     string
-	epoch     uint64
-	draining  bool
-	initial   []initialPacket
+	ID, Group      string
+	Owner          string
+	epoch          uint64
+	draining       bool
+	initial        []initialPacket
+	flowLimitDrops uint64
 }
 type initialPacket struct {
 	bytes []byte
@@ -79,7 +80,11 @@ func (d *Dispatcher) Assign(id, group string, ip netip.Addr, owner ...string) {
 		uid = owner[0]
 	}
 	epoch := d.generation
-	d.devices[ip] = assignment{ID: id, Group: group, epoch: epoch, Owner: uid}
+	next := assignment{ID: id, Group: group, epoch: epoch, Owner: uid}
+	if previous.ID == id {
+		next.flowLimitDrops = previous.flowLimitDrops
+	}
+	d.devices[ip] = next
 	d.mu.Unlock()
 	if group != "" && previous.ID == id && previous.Group == "" {
 		now := d.now()

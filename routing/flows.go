@@ -95,13 +95,15 @@ func (d *Dispatcher) admit(p packet, a assignment, g route) bool {
 		if a.draining || g.draining || len(d.flows) >= 65536 {
 			return false
 		}
-		if d.flowCounts[p.src] >= 4096 {
-			return false
-		}
 		if p.proto == 6 && p.payload[13]&0x17 != 0x02 {
 			return false
 		}
 		if p.proto == 1 && p.payload[0] != 8 {
+			return false
+		}
+		if d.flowCounts[p.src] >= 4096 {
+			a.flowLimitDrops++
+			d.devices[p.src] = a
 			return false
 		}
 		f = &flow{group: a.Group, generation: g.generation, last: now}
@@ -127,6 +129,16 @@ func (d *Dispatcher) admit(p packet, a assignment, g route) bool {
 	f.last = now
 	return true
 }
+func (d *Dispatcher) FlowLimitDrops(ip netip.Addr, id string) uint64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	a := d.devices[ip]
+	if a.ID != id {
+		return 0
+	}
+	return a.flowLimitDrops
+}
+
 func (d *Dispatcher) reply(p packet, group string, generation uint64) bool {
 	now := d.now()
 	d.expire(now)
